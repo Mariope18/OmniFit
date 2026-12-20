@@ -1,0 +1,35 @@
+# Gradle
+.gradle/
+build/
+*/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local config & SDK
+local.properties
+google-services.json
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Kotlin
+.kotlin/
+
+# Signing & Secrets
+*.keystore
+*.jks
+*.p12
+*.pem
+*.key
+
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Compose / iOS artifacts
+iosApp/build/
+iosApp/Pods/
+xcuserdata/
