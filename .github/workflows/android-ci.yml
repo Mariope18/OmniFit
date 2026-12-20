@@ -3,8 +3,12 @@ name: Android CI
 on:
   push:
     branches: [ main, test ]
+    tags: [ '*-test' ]
   pull_request:
     branches: [ main, test ]
+
+permissions:
+  contents: write
 
 jobs:
   build-and-test:
@@ -26,9 +30,25 @@ jobs:
       - name: Run shared tests and build debug APK
         run: ./gradlew :shared:jvmTest :composeApp:assembleDebug
 
-      - name: Upload Debug APK
+      - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: omnifit-debug-apk
           path: composeApp/build/outputs/apk/debug/composeApp-debug.apk
           if-no-files-found: error
+
+      - name: Publish Pre-Release APK for test tags
+        if: startsWith(github.ref, 'refs/tags/') && endsWith(github.ref_name, '-test')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "OmniFit-${TAG}.apk"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "OmniFit-${TAG}.apk" --clobber
+          else
+            gh release create "${TAG}" "OmniFit-${TAG}.apk" \
+              --prerelease \
+              --title "OmniFit ${TAG}" \
+              --notes "APK Android di collaudo generato automaticamente da GitHub Actions (branch \`test\`)."
+          fi
