@@ -9,10 +9,10 @@ enum class WorkoutSource {
 }
 
 @Serializable
-enum class LcaTrafficLight {
-    GREEN,
-    YELLOW,
-    RED
+enum class LcaTrafficLight(val label: String, val rule: String) {
+    GREEN("Verde", "Nessun dolore o fastidio: segui la progressione completa del programma."),
+    YELLOW("Giallo", "Fastidio lieve (≤ 3/10): mantieni i carichi senza aumentare e controlla il ROM."),
+    RED("Rosso", "Dolore o gonfiore: sospendi i carichi sulle gambe e avvisa il Coach.")
 }
 
 @Serializable
@@ -41,7 +41,9 @@ data class WorkoutDayTemplate(
     val name: String,
     val source: WorkoutSource = WorkoutSource.PERSONAL,
     val exercises: List<ProgramExercise> = emptyList(),
-    val coachWeekNotes: String? = null
+    val coachWeekNotes: String? = null,
+    val dayCode: String = "A",
+    val warmupNote: String = ""
 )
 
 @Serializable
@@ -58,7 +60,11 @@ data class Mesocycle(
     val source: WorkoutSource = WorkoutSource.PERSONAL,
     val weeks: List<MesocycleWeek> = emptyList(),
     val isActive: Boolean = false,
-    val createdAtEpochMs: Long = 0L
+    val createdAtEpochMs: Long = 0L,
+    val splitName: String = "A-B-A",
+    val deloadLastWeek: Boolean = false,
+    val templateDays: List<WorkoutDayTemplate> = emptyList(),
+    val selectedWeek: Int = 1
 )
 
 @Serializable
@@ -96,4 +102,51 @@ data class WorkoutSessionLog(
     val sessionNote: String = "",
     val lcaStatus: LcaTrafficLight? = null,
     val exercises: List<LoggedExercise> = emptyList()
+)
+
+@Serializable
+enum class ActiveWorkoutKind {
+    SINGLE,
+    MESOCYCLE,
+    COACH
+}
+
+@Serializable
+data class ActiveWorkoutRef(
+    val kind: ActiveWorkoutKind,
+    val singleTemplateId: String? = null,
+    val mesocycleId: String? = null,
+    val weekNumber: Int? = null,
+    val dayId: String? = null
+)
+
+@Serializable
+data class ActiveSetDraft(
+    val setNumber: Int,
+    val weightKg: Double? = null,
+    val reps: Int? = null,
+    val rir: Double? = null,
+    val prevWeightKg: Double? = null,
+    val prevReps: Int? = null,
+    val prevRir: Double? = null,
+    val completed: Boolean = false
+)
+
+@Serializable
+data class ActiveExerciseDraft(
+    val programExercise: ProgramExercise,
+    val todayNote: String = "",
+    val sets: List<ActiveSetDraft> = emptyList()
+)
+
+@Serializable
+data class ActiveSessionDraft(
+    val ref: ActiveWorkoutRef,
+    val title: String,
+    val source: WorkoutSource,
+    val startedAtEpochMs: Long,
+    val sessionNote: String = "",
+    val lcaStatus: LcaTrafficLight = LcaTrafficLight.GREEN,
+    val structureModified: Boolean = false,
+    val exercises: List<ActiveExerciseDraft> = emptyList()
 )

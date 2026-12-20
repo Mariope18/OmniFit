@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.AppMode
 import com.omnifit.shared.model.EffortScale
 import com.omnifit.shared.model.ThemeMode
@@ -29,6 +30,7 @@ class UserSettingsRepository(
     private object Keys {
         val PROFILE_JSON = stringPreferencesKey("user_profile_json")
         val PREFERENCES_JSON = stringPreferencesKey("user_preferences_json")
+        val ACTIVE_SESSION_JSON = stringPreferencesKey("active_session_draft_json")
     }
 
     val profileFlow: Flow<UserProfile> = dataStore.data.map { prefs ->
@@ -37,6 +39,22 @@ class UserSettingsRepository(
 
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
         decodePreferences(prefs[Keys.PREFERENCES_JSON])
+    }
+
+    val activeSessionDraftFlow: Flow<ActiveSessionDraft?> = dataStore.data.map { prefs ->
+        val raw = prefs[Keys.ACTIVE_SESSION_JSON]
+        if (raw.isNullOrBlank()) null
+        else runCatching { OmniFitJson.decodeFromString(ActiveSessionDraft.serializer(), raw) }.getOrNull()
+    }
+
+    suspend fun saveActiveSessionDraft(draft: ActiveSessionDraft?) {
+        dataStore.edit { prefs ->
+            if (draft == null) {
+                prefs.remove(Keys.ACTIVE_SESSION_JSON)
+            } else {
+                prefs[Keys.ACTIVE_SESSION_JSON] = OmniFitJson.encodeToString(ActiveSessionDraft.serializer(), draft)
+            }
+        }
     }
 
     suspend fun getProfileOnce(): UserProfile = profileFlow.first()

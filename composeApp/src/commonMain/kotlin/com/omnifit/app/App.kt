@@ -23,12 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Straighten
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,31 +56,54 @@ import com.omnifit.app.platform.rememberOmniFitDependencies
 import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitAvatar
 import com.omnifit.app.theme.OmniFitTheme
+import com.omnifit.app.ui.HistorySafeDeleteDialog
+import com.omnifit.app.ui.MesocycleSingleWeekDayEditorScreen
+import com.omnifit.app.ui.MesocycleWizardScreen
 import com.omnifit.app.ui.MisureTabScreen
-import com.omnifit.app.ui.OggiTabScreen
+import com.omnifit.app.ui.OggiScreen
 import com.omnifit.app.ui.ProfileScreen
 import com.omnifit.app.ui.ProgressiTabScreen
-import com.omnifit.app.ui.SedutaTabScreen
+import com.omnifit.app.ui.SedutaScreen
 import com.omnifit.app.ui.SettingsScreen
+import com.omnifit.app.ui.SingleWorkoutEditorScreen
+import com.omnifit.shared.domain.ExerciseHistoryResolver
+import com.omnifit.shared.domain.MesocycleGenerator
+import com.omnifit.shared.model.ActiveExerciseDraft
+import com.omnifit.shared.model.ActiveSessionDraft
+import com.omnifit.shared.model.ActiveSetDraft
+import com.omnifit.shared.model.ActiveWorkoutKind
+import com.omnifit.shared.model.ActiveWorkoutRef
 import com.omnifit.shared.model.AppMode
+import com.omnifit.shared.model.LcaTrafficLight
+import com.omnifit.shared.model.Mesocycle
 import com.omnifit.shared.model.ThemeMode
 import com.omnifit.shared.model.UserPreferences
+import com.omnifit.shared.model.WorkoutDayTemplate
 import com.omnifit.shared.model.WorkoutSource
 import com.omnifit.shared.storage.preferences.UserSettingsRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Clock
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     OGGI("Oggi", Icons.Rounded.Home),
     SEDUTA("Seduta", Icons.Rounded.FitnessCenter),
-    PROGRESSI("Progressi", Icons.Rounded.TrendingUp),
+    PROGRESSI("Progressi", Icons.AutoMirrored.Rounded.TrendingUp),
     MISURE("Misure", Icons.Rounded.Straighten)
 }
 
-private enum class OverlayScreen {
-    NONE,
-    PROFILE,
-    SETTINGS
+private sealed interface OverlayRoute {
+    data object None : OverlayRoute
+    data object Profile : OverlayRoute
+    data object Settings : OverlayRoute
+    data class SingleEditor(val existing: WorkoutDayTemplate?) : OverlayRoute
+    data class MesoWizard(val existing: Mesocycle?) : OverlayRoute
+    data class MesoDayEditor(val meso: Mesocycle, val weekNumber: Int, val day: WorkoutDayTemplate) : OverlayRoute
+}
+
+private sealed interface DeleteRequest {
+    data class Single(val template: WorkoutDayTemplate) : DeleteRequest
+    data class Meso(val meso: Mesocycle) : DeleteRequest
 }
 
 @Composable
@@ -90,25 +113,20 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
 
     val profile by deps.settings.profileFlow.collectAsState(initial = UserSettingsRepository.defaultProfile())
     val preferences by deps.settings.preferencesFlow.collectAsState(initial = UserPreferences())
+    val activeDraft by deps.settings.activeSessionDraftFlow.collectAsState(initial = null)
     val catalog by deps.repository.catalogFlow.collectAsState(initial = emptyList())
     val logs by deps.repository.logsFlow.collectAsState(initial = emptyList())
     val measurements by deps.repository.measurementsFlow.collectAsState(initial = emptyList())
-
-    val activeSource = if (profile.coachEnabled && profile.activeMode == AppMode.COACH) {
-        WorkoutSource.COACH
-    } else {
-        WorkoutSource.PERSONAL
-    }
-    val templates by remember(activeSource) {
-        deps.repository.observeTemplates(activeSource)
-    }.collectAsState(initial = emptyList())
-    val mesocycles by remember(activeSource) {
-        deps.repository.observeMesocycles(activeSource)
-    }.collectAsState(initial = emptyList())
+    val personalTemplates by deps.repository.observeTemplates(WorkoutSource.PERSONAL).collectAsState(initial = emptyList())
+    val personalMesocycles by deps.repository.observeMesocycles(WorkoutSource.PERSONAL).collectAsState(initial = emptyList())
+    val coachTemplates by deps.repository.observeTemplates(WorkoutSource.COACH).collectAsState(initial = emptyList())
+    val coachMesocycles by deps.repository.observeMesocycles(WorkoutSource.COACH).collectAsState(initial = emptyList())
 
     var currentTab by remember { mutableStateOf(MainTab.OGGI) }
-    var overlay by remember { mutableStateOf(OverlayScreen.NONE) }
+    var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+    var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
     var showCalendarDialog by remember { mutableStateOf(false) }
+    var lcaStatus by remember { mutableStateOf(LcaTrafficLight.GREEN) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -126,43 +144,65 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
         }
     }
 
+    val isCoachMode = profile.coachEnabled && profile.activeMode == AppMode.COACH
+    val visibleDraft = activeDraft?.takeIf { draft ->
+        if (isCoachMode) draft.source == WorkoutSource.COACH
+        else draft.source == WorkoutSource.PERSONAL
+    }
+
+    fun startDraftFromTemplate(ref: ActiveWorkoutRef, title: String, day: WorkoutDayTemplate) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        val draft = ActiveSessionDraft(
+            ref = ref,
+            title = title,
+            source = day.source,
+            startedAtEpochMs = now,
+            lcaStatus = lcaStatus,
+            exercises = day.exercises.map { pe ->
+                val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
+                ActiveExerciseDraft(
+                    programExercise = pe,
+                    sets = hints.mapIndexed { idx, h ->
+                        ActiveSetDraft(
+                            setNumber = idx + 1,
+                            prevWeightKg = h.weightKg,
+                            prevReps = h.reps,
+                            prevRir = h.rir
+                        )
+                    }
+                )
+            }
+        )
+        scope.launch { deps.settings.saveActiveSessionDraft(draft) }
+        currentTab = MainTab.SEDUTA
+    }
+
     OmniFitTheme(themeMode = preferences.themeMode) {
         val t = LocalOmniFitTokens.current
 
         Box(modifier = Modifier.fillMaxSize().background(t.background)) {
-            when (overlay) {
-                OverlayScreen.PROFILE -> {
+            when (val route = overlay) {
+                is OverlayRoute.Profile -> {
                     ProfileScreen(
                         profile = profile,
                         sessionsCount = logs.size,
                         measurementsCount = measurements.size,
                         catalogCount = catalog.size,
-                        onBack = { overlay = OverlayScreen.NONE },
-                        onSaveProfile = { updated ->
-                            scope.launch { deps.settings.updateProfile { updated } }
-                        },
-                        onModeChange = { nextMode ->
-                            scope.launch { deps.settings.setActiveMode(nextMode) }
-                        },
-                        onToggleCoachEnabledDebug = { enabled ->
-                            scope.launch { deps.settings.setCoachEnabled(enabled) }
-                        },
+                        onBack = { overlay = OverlayRoute.None },
+                        onSaveProfile = { updated -> scope.launch { deps.settings.updateProfile { updated } } },
+                        onModeChange = { nextMode -> scope.launch { deps.settings.setActiveMode(nextMode) } },
+                        onToggleCoachEnabledDebug = { enabled -> scope.launch { deps.settings.setCoachEnabled(enabled) } },
                         onMessage = { toastMessage = it }
                     )
                 }
 
-                OverlayScreen.SETTINGS -> {
+                is OverlayRoute.Settings -> {
                     SettingsScreen(
                         preferences = preferences,
-                        onBack = { overlay = OverlayScreen.NONE },
-                        onUpdatePreferences = { updated ->
-                            scope.launch { deps.settings.updatePreferences { updated } }
-                        },
+                        onBack = { overlay = OverlayRoute.None },
+                        onUpdatePreferences = { updated -> scope.launch { deps.settings.updatePreferences { updated } } },
                         onExportBackup = { onReady ->
-                            scope.launch {
-                                val json = deps.repository.exportBackupJson()
-                                onReady(json)
-                            }
+                            scope.launch { onReady(deps.repository.exportBackupJson()) }
                         },
                         onImportBackup = { rawJson, onDone ->
                             scope.launch {
@@ -177,7 +217,68 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     )
                 }
 
-                OverlayScreen.NONE -> {
+                is OverlayRoute.SingleEditor -> {
+                    SingleWorkoutEditorScreen(
+                        existing = route.existing,
+                        catalog = catalog,
+                        effortScale = preferences.effortScale,
+                        onBack = { overlay = OverlayRoute.None },
+                        onSave = { saved ->
+                            scope.launch { deps.repository.upsertTemplate(saved) }
+                            overlay = OverlayRoute.None
+                            toastMessage = if (route.existing == null) "Nuova Scheda Singola salvata!" else "Scheda aggiornata!"
+                        },
+                        onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
+                        onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
+                        onMessage = { toastMessage = it }
+                    )
+                }
+
+                is OverlayRoute.MesoWizard -> {
+                    MesocycleWizardScreen(
+                        existing = route.existing,
+                        singleTemplates = personalTemplates,
+                        catalog = catalog,
+                        effortScale = preferences.effortScale,
+                        onBack = { overlay = OverlayRoute.None },
+                        onSave = { saved ->
+                            scope.launch { deps.repository.upsertMesocycle(saved) }
+                            overlay = OverlayRoute.None
+                            toastMessage = if (route.existing == null) "Mesociclo \"${saved.name}\" creato!" else "Mesociclo aggiornato!"
+                        },
+                        onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
+                        onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
+                        onMessage = { toastMessage = it }
+                    )
+                }
+
+                is OverlayRoute.MesoDayEditor -> {
+                    MesocycleSingleWeekDayEditorScreen(
+                        mesocycle = route.meso,
+                        weekNumber = route.weekNumber,
+                        day = route.day,
+                        singleTemplates = personalTemplates,
+                        catalog = catalog,
+                        effortScale = preferences.effortScale,
+                        onBack = { overlay = OverlayRoute.None },
+                        onSave = { updatedDay ->
+                            val updatedMeso = route.meso.copy(
+                                weeks = route.meso.weeks.map { wk ->
+                                    if (wk.weekNumber != route.weekNumber) wk
+                                    else wk.copy(days = wk.days.map { d -> if (d.id == updatedDay.id) updatedDay else d })
+                                }
+                            )
+                            scope.launch { deps.repository.upsertMesocycle(updatedMeso) }
+                            overlay = OverlayRoute.None
+                            toastMessage = "Solo Settimana ${route.weekNumber} aggiornata!"
+                        },
+                        onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
+                        onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
+                        onMessage = { toastMessage = it }
+                    )
+                }
+
+                OverlayRoute.None -> {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -202,7 +303,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = (-0.4).sp
                                 )
-                                if (profile.coachEnabled && profile.activeMode == AppMode.COACH) {
+                                if (isCoachMode) {
                                     Surface(
                                         color = t.accentSoft,
                                         shape = RoundedCornerShape(999.dp),
@@ -232,20 +333,19 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 TopBarIconButton(
                                     icon = Icons.Rounded.Settings,
                                     contentDescription = "Impostazioni",
-                                    onClick = { overlay = OverlayScreen.SETTINGS }
+                                    onClick = { overlay = OverlayRoute.Settings }
                                 )
                                 OmniFitAvatar(
                                     displayName = profile.displayName,
                                     avatarUri = profile.avatarUri,
                                     size = 38.dp,
-                                    onClick = { overlay = OverlayScreen.PROFILE }
+                                    onClick = { overlay = OverlayRoute.Profile }
                                 )
                             }
                         }
 
                         HorizontalDivider(color = t.border, thickness = 1.dp)
 
-                        // Scrollable Tab Content
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -254,34 +354,176 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
                             when (currentTab) {
-                                MainTab.OGGI -> OggiTabScreen(
+                                MainTab.OGGI -> OggiScreen(
                                     profile = profile,
                                     preferences = preferences,
-                                    catalogCount = catalog.size,
-                                    templatesCount = templates.size,
-                                    mesocyclesCount = mesocycles.size,
-                                    logsCount = logs.size,
-                                    onOpenProfile = { overlay = OverlayScreen.PROFILE },
-                                    onOpenSettings = { overlay = OverlayScreen.SETTINGS }
+                                    personalTemplates = personalTemplates,
+                                    personalMesocycles = personalMesocycles,
+                                    coachMesocycles = coachMesocycles,
+                                    coachTemplates = coachTemplates,
+                                    logs = logs,
+                                    lcaStatus = lcaStatus,
+                                    onLcaChange = { lcaStatus = it },
+                                    onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
+                                    onEditSingle = { overlay = OverlayRoute.SingleEditor(it) },
+                                    onDeleteSingle = { deleteRequest = DeleteRequest.Single(it) },
+                                    onOpenSingle = { tpl ->
+                                        val kind = if (tpl.source == WorkoutSource.COACH) ActiveWorkoutKind.COACH else ActiveWorkoutKind.SINGLE
+                                        startDraftFromTemplate(
+                                            ref = ActiveWorkoutRef(kind = kind, singleTemplateId = tpl.id),
+                                            title = tpl.name,
+                                            day = tpl
+                                        )
+                                    },
+                                    onNewMesocycle = { overlay = OverlayRoute.MesoWizard(null) },
+                                    onEditMesocycle = { overlay = OverlayRoute.MesoWizard(it) },
+                                    onDeleteMesocycle = { deleteRequest = DeleteRequest.Meso(it) },
+                                    onSelectMesocycleWeek = { meso, weekNum ->
+                                        scope.launch { deps.repository.upsertMesocycle(meso.copy(selectedWeek = weekNum)) }
+                                    },
+                                    onEditMesoDay = { meso, weekNum, day ->
+                                        overlay = OverlayRoute.MesoDayEditor(meso, weekNum, day)
+                                    },
+                                    onOpenMesoDay = { meso, weekNum, day ->
+                                        val kind = if (meso.source == WorkoutSource.COACH) ActiveWorkoutKind.COACH else ActiveWorkoutKind.MESOCYCLE
+                                        startDraftFromTemplate(
+                                            ref = ActiveWorkoutRef(kind = kind, mesocycleId = meso.id, weekNumber = weekNum, dayId = day.id),
+                                            title = "${meso.name} · S$weekNum · ${day.name}",
+                                            day = day
+                                        )
+                                    },
+                                    onCloneCoachToPersonal = {
+                                        val srcMeso = coachMesocycles.firstOrNull()
+                                        val srcTpl = coachTemplates.firstOrNull()
+                                        val now = Clock.System.now().toEpochMilliseconds()
+                                        if (srcMeso != null) {
+                                            val cleanTemplateDays = srcMeso.templateDays.ifEmpty {
+                                                srcMeso.weeks.firstOrNull()?.days.orEmpty()
+                                            }.map { d ->
+                                                d.copy(
+                                                    source = WorkoutSource.PERSONAL,
+                                                    exercises = d.exercises.map { it.copy(ptTargetLabel = null) }
+                                                )
+                                            }
+                                            val cloned = Mesocycle(
+                                                id = "meso_copy_$now",
+                                                name = "Copia: ${srcMeso.name}",
+                                                source = WorkoutSource.PERSONAL,
+                                                weeks = MesocycleGenerator.generateWeeks(
+                                                    durationWeeks = srcMeso.weeks.size.coerceAtLeast(4),
+                                                    templateDays = cleanTemplateDays,
+                                                    deloadLastWeek = false,
+                                                    source = WorkoutSource.PERSONAL
+                                                ),
+                                                isActive = true,
+                                                createdAtEpochMs = now,
+                                                splitName = srcMeso.splitName,
+                                                templateDays = cleanTemplateDays,
+                                                selectedWeek = 1
+                                            )
+                                            scope.launch { deps.repository.upsertMesocycle(cloned) }
+                                            toastMessage = "Mesociclo Coach duplicato in Personale!"
+                                        } else if (srcTpl != null) {
+                                            val cloned = srcTpl.copy(
+                                                id = "single_copy_$now",
+                                                name = "Copia: ${srcTpl.name}",
+                                                source = WorkoutSource.PERSONAL,
+                                                exercises = srcTpl.exercises.map { it.copy(ptTargetLabel = null) }
+                                            )
+                                            scope.launch { deps.repository.upsertTemplate(cloned) }
+                                            toastMessage = "Scheda Coach duplicata in Personale!"
+                                        }
+                                    }
                                 )
-                                MainTab.SEDUTA -> SedutaTabScreen(
+
+                                MainTab.SEDUTA -> SedutaScreen(
                                     profile = profile,
-                                    templatesCount = templates.size,
-                                    mesocyclesCount = mesocycles.size
+                                    preferences = preferences,
+                                    draft = visibleDraft,
+                                    personalTemplates = personalTemplates,
+                                    personalMesocycles = personalMesocycles,
+                                    catalog = catalog,
+                                    logs = logs,
+                                    onDraftChange = { updated -> scope.launch { deps.settings.saveActiveSessionDraft(updated) } },
+                                    onPersistStructureToBase = { d ->
+                                        val updatedExercises = d.exercises.map { exDraft ->
+                                            exDraft.programExercise.copy(setsCount = exDraft.sets.size)
+                                        }
+                                        scope.launch {
+                                            when (d.ref.kind) {
+                                                ActiveWorkoutKind.SINGLE -> {
+                                                    val tpl = personalTemplates.firstOrNull { it.id == d.ref.singleTemplateId }
+                                                    if (tpl != null) deps.repository.upsertTemplate(tpl.copy(exercises = updatedExercises))
+                                                }
+                                                ActiveWorkoutKind.MESOCYCLE -> {
+                                                    val meso = personalMesocycles.firstOrNull { it.id == d.ref.mesocycleId }
+                                                    if (meso != null) {
+                                                        val nextMeso = meso.copy(
+                                                            weeks = meso.weeks.map { wk ->
+                                                                if (wk.weekNumber != d.ref.weekNumber) wk
+                                                                else wk.copy(days = wk.days.map { day ->
+                                                                    if (day.id == d.ref.dayId) day.copy(exercises = updatedExercises) else day
+                                                                })
+                                                            }
+                                                        )
+                                                        deps.repository.upsertMesocycle(nextMeso)
+                                                    }
+                                                }
+                                                ActiveWorkoutKind.COACH -> Unit
+                                            }
+                                            deps.settings.saveActiveSessionDraft(d.copy(structureModified = false))
+                                        }
+                                    },
+                                    onFinishAndSave = { log ->
+                                        scope.launch {
+                                            deps.repository.upsertLog(log)
+                                            deps.settings.saveActiveSessionDraft(null)
+                                        }
+                                        currentTab = MainTab.OGGI
+                                        toastMessage = "Seduta salvata! Diario, 1RM e Calendario aggiornati."
+                                    },
+                                    onResetDraft = {
+                                        visibleDraft?.let { d ->
+                                            val reset = d.copy(
+                                                startedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                                                sessionNote = "",
+                                                exercises = d.exercises.map { ex ->
+                                                    ex.copy(
+                                                        todayNote = "",
+                                                        sets = ex.sets.map { s ->
+                                                            s.copy(weightKg = null, reps = null, rir = null, completed = false)
+                                                        }
+                                                    )
+                                                }
+                                            )
+                                            scope.launch { deps.settings.saveActiveSessionDraft(reset) }
+                                        }
+                                    },
+                                    onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
+                                    onNewMesocycle = { overlay = OverlayRoute.MesoWizard(null) },
+                                    onGoToOggi = { currentTab = MainTab.OGGI },
+                                    onSetChecked = { _, _, isSupersetStep ->
+                                        if (isSupersetStep) {
+                                            toastMessage = "Serie salvata · passa subito al prossimo esercizio!"
+                                        }
+                                    },
+                                    onHoldTimerCompleted = {},
+                                    onToggleDiaryAlwaysOpen = { open ->
+                                        scope.launch { deps.settings.updatePreferences { it.copy(diaryAlwaysOpen = open) } }
+                                    },
+                                    onMessage = { toastMessage = it }
                                 )
-                                MainTab.PROGRESSI -> ProgressiTabScreen(
-                                    preferences = preferences
-                                )
+
+                                MainTab.PROGRESSI -> ProgressiTabScreen(preferences = preferences)
                                 MainTab.MISURE -> MisureTabScreen(
                                     profile = profile,
                                     measurementsCount = measurements.size,
-                                    onOpenProfile = { overlay = OverlayScreen.PROFILE }
+                                    onOpenProfile = { overlay = OverlayRoute.Profile }
                                 )
                             }
                             Spacer(Modifier.height(16.dp))
                         }
 
-                        // Bottom Navigation Bar (4 tabs)
                         HorizontalDivider(color = t.border, thickness = 1.dp)
                         Row(
                             modifier = Modifier
@@ -328,7 +570,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                 }
             }
 
-            // Transient Toast Banner
+            // Toast Banner
             AnimatedVisibility(
                 visible = toastMessage != null,
                 enter = fadeIn(),
@@ -354,26 +596,72 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                 }
             }
 
-            // Calendar Dialog
+            // History-safe delete dialog
+            deleteRequest?.let { req ->
+                val (label, title) = when (req) {
+                    is DeleteRequest.Single -> "la scheda" to req.template.name
+                    is DeleteRequest.Meso -> "il mesociclo" to req.meso.name
+                }
+                HistorySafeDeleteDialog(
+                    kindLabel = label,
+                    title = title,
+                    onDismiss = { deleteRequest = null },
+                    onDeleteKeepLogs = {
+                        scope.launch {
+                            when (req) {
+                                is DeleteRequest.Single -> {
+                                    deps.repository.deleteTemplate(req.template.id)
+                                    if (activeDraft?.ref?.singleTemplateId == req.template.id) {
+                                        deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                }
+                                is DeleteRequest.Meso -> {
+                                    deps.repository.deleteMesocycle(req.meso.id)
+                                    if (activeDraft?.ref?.mesocycleId == req.meso.id) {
+                                        deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                }
+                            }
+                        }
+                        deleteRequest = null
+                        toastMessage = "Eliminato (storico e 1RM al sicuro)."
+                    },
+                    onDeleteWithLogs = {
+                        scope.launch {
+                            when (req) {
+                                is DeleteRequest.Single -> {
+                                    deps.repository.deleteTemplate(req.template.id)
+                                    logs.filter { it.workoutDayId == req.template.id }.forEach { deps.repository.deleteLog(it.id) }
+                                    if (activeDraft?.ref?.singleTemplateId == req.template.id) {
+                                        deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                }
+                                is DeleteRequest.Meso -> {
+                                    deps.repository.deleteMesocycle(req.meso.id)
+                                    logs.filter { it.mesocycleId == req.meso.id }.forEach { deps.repository.deleteLog(it.id) }
+                                    if (activeDraft?.ref?.mesocycleId == req.meso.id) {
+                                        deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                }
+                            }
+                        }
+                        deleteRequest = null
+                        toastMessage = "Eliminato definitivamente."
+                    }
+                )
+            }
+
             if (showCalendarDialog) {
                 AlertDialog(
                     onDismissRequest = { showCalendarDialog = false },
                     containerColor = t.surface,
                     title = { Text("Calendario allenamenti", color = t.text, fontWeight = FontWeight.Bold) },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Sedute salvate offline nel diario: ${logs.size}.",
-                                color = t.text,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = "La vista mensile completa e la sincronizzazione con Google Calendar \"Workout\" verranno attivate nelle Milestone 4–5.",
-                                color = t.muted,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
-                        }
+                        Text(
+                            text = "Sedute salvate offline: ${logs.size}. Il calendario mensile interattivo arriverà nella Milestone 4.",
+                            color = t.muted,
+                            fontSize = 13.sp
+                        )
                     },
                     confirmButton = {
                         TextButton(onClick = { showCalendarDialog = false }) {
