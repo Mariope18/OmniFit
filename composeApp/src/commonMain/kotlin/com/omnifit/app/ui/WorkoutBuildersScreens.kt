@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omnifit.app.platform.PlatformBackHandler
 import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitCard
 import com.omnifit.app.theme.OmniFitPillButton
@@ -236,6 +237,11 @@ fun MesocycleWizardScreen(
         templateDays = templateDays.mapIndexed { idx, day ->
             if (idx == currentIdx) day.copy(exercises = committed) else day
         }
+    }
+
+    PlatformBackHandler(enabled = step > 1) {
+        if (step == 2) commitActiveDay()
+        step -= 1
     }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(

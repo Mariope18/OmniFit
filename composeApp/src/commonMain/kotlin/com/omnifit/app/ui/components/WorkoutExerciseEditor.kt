@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -48,6 +51,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.omnifit.app.platform.PlatformBackHandler
 import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitPillButton
 import com.omnifit.app.theme.OmniFitSectionLabel
@@ -419,7 +425,7 @@ fun WorkoutExerciseEditor(
                 }
             }
 
-            // Catalog Picker sub-panel
+            // Catalog Picker Modal Dialog (isolated scroll + exclusive + Nuovo view)
             if (showCatalog) {
                 val filterOptions = listOf("Tutti", "Gambe", "Spinta", "Tirata", "Core", "Manubri", "Corpo libero", "Bilanciere")
                 val filteredCatalog = catalog.filter { c ->
@@ -429,102 +435,130 @@ fun WorkoutExerciseEditor(
                     matchQ && matchF
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(t.inputRadius),
-                    color = t.surface2,
-                    border = BorderStroke(1.dp, t.accent),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Catalogo Esercizi", color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "Chiudi",
-                                color = t.muted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { showCatalog = false }
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = catSearch,
-                                onValueChange = { catSearch = it },
-                                placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(t.inputRadius),
-                                colors = fieldColors,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OmniFitPillButton(
-                                text = "+ Nuovo",
-                                onClick = { showCustomForm = !showCustomForm },
-                                primary = false,
-                                soft = true
-                            )
-                        }
-
+                Dialog(
+                    onDismissRequest = {
                         if (showCustomForm) {
-                            Surface(
-                                shape = RoundedCornerShape(t.inputRadius),
-                                color = t.surface,
-                                border = BorderStroke(1.dp, t.border),
-                                modifier = Modifier.fillMaxWidth()
+                            showCustomForm = false
+                        } else {
+                            showCatalog = false
+                        }
+                    },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    PlatformBackHandler(enabled = showCustomForm) {
+                        showCustomForm = false
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(t.cardRadius),
+                        color = t.surface,
+                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.84f)
+                            .padding(horizontal = 16.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Top bar: toggles between "+ Nuovo" and "← Torna al catalogo"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Text(
+                                    text = if (showCustomForm) "Nuovo esercizio" else "Catalogo Esercizi",
+                                    color = t.text,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Text("Nuovo esercizio personalizzato", color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    OmniFitPillButton(
+                                        text = if (showCustomForm) "← Torna al catalogo" else "+ Nuovo",
+                                        onClick = { showCustomForm = !showCustomForm },
+                                        primary = false,
+                                        soft = true
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            showCustomForm = false
+                                            showCatalog = false
+                                        },
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Chiudi", tint = t.muted)
+                                    }
+                                }
+                            }
+
+                            if (showCustomForm) {
+                                // Exclusive custom exercise creation view (catalog list hidden underneath)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Crea un esercizio personalizzato nel tuo catalogo e aggiungilo subito alla scheda.",
+                                        color = t.muted,
+                                        fontSize = 12.sp
+                                    )
                                     OutlinedTextField(
                                         value = cxName,
                                         onValueChange = { cxName = it },
                                         label = { Text("Nome esercizio", fontSize = 12.sp) },
+                                        placeholder = { Text("Es. Affondi camminati", fontSize = 12.sp) },
                                         singleLine = true,
                                         shape = RoundedCornerShape(t.inputRadius),
                                         colors = fieldColors,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf(MuscleGroup.SPINTA, MuscleGroup.TIRATA, MuscleGroup.GAMBE, MuscleGroup.CORE).forEach { m ->
-                                            FilterChipPill(
-                                                label = m.label,
-                                                selected = cxMuscle == m,
-                                                onClick = { cxMuscle = m }
-                                            )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OmniFitSectionLabel("Gruppo muscolare")
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(MuscleGroup.SPINTA, MuscleGroup.TIRATA, MuscleGroup.GAMBE, MuscleGroup.CORE).forEach { m ->
+                                                FilterChipPill(
+                                                    label = m.label,
+                                                    selected = cxMuscle == m,
+                                                    onClick = { cxMuscle = m }
+                                                )
+                                            }
                                         }
                                     }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf(EquipmentType.MANUBRI, EquipmentType.CORPO_LIBERO, EquipmentType.BILANCIERE, EquipmentType.MACCHINE, EquipmentType.CAVI).forEach { eq ->
-                                            FilterChipPill(
-                                                label = eq.label,
-                                                selected = cxEquip == eq,
-                                                onClick = { cxEquip = eq }
-                                            )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OmniFitSectionLabel("Attrezzatura")
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(EquipmentType.MANUBRI, EquipmentType.CORPO_LIBERO, EquipmentType.BILANCIERE, EquipmentType.MACCHINE, EquipmentType.CAVI).forEach { eq ->
+                                                FilterChipPill(
+                                                    label = eq.label,
+                                                    selected = cxEquip == eq,
+                                                    onClick = { cxEquip = eq }
+                                                )
+                                            }
                                         }
                                     }
-                                    OmniFitSegmentedRow(
-                                        options = listOf("Reps", "Tempo (sec)"),
-                                        selectedIndex = if (cxTimed) 1 else 0,
-                                        onSelect = { cxTimed = it == 1 }
-                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        OmniFitSectionLabel("Tipo di conteggio")
+                                        OmniFitSegmentedRow(
+                                            options = listOf("Reps", "Tempo (sec)"),
+                                            selectedIndex = if (cxTimed) 1 else 0,
+                                            onSelect = { cxTimed = it == 1 }
+                                        )
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.clickable { cxUni = !cxUni }
@@ -534,7 +568,7 @@ fun WorkoutExerciseEditor(
                                             onCheckedChange = { cxUni = it },
                                             colors = CheckboxDefaults.colors(checkedColor = t.accent, checkmarkColor = t.accentFg)
                                         )
-                                        Text("Unilaterale (Dx / Sx)", color = t.text, fontSize = 12.sp)
+                                        Text("Unilaterale (Dx / Sx)", color = t.text, fontSize = 13.sp)
                                     }
                                     OmniFitPillButton(
                                         text = "Salva e aggiungi alla scheda",
@@ -566,78 +600,92 @@ fun WorkoutExerciseEditor(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            filterOptions.forEach { f ->
-                                FilterChipPill(
-                                    label = f,
-                                    selected = catFilter == f,
-                                    onClick = { catFilter = f }
-                                )
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 220.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            filteredCatalog.forEach { cat ->
-                                Surface(
+                            } else {
+                                // Catalog browse & pick view with isolated LazyColumn
+                                OutlinedTextField(
+                                    value = catSearch,
+                                    onValueChange = { catSearch = it },
+                                    placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
+                                    singleLine = true,
                                     shape = RoundedCornerShape(t.inputRadius),
-                                    color = t.surface,
+                                    colors = fieldColors,
                                     modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = cat.name + if (cat.isCustom) " · tuo" else "",
-                                                color = t.text,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            Text(
-                                                text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
-                                                    (if (cat.isUnilateral) " · Uni" else "") +
-                                                    (if (cat.isTimed) " · Tempo" else ""),
-                                                color = t.muted,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (cat.isCustom) {
-                                                IconButton(
-                                                    onClick = {
-                                                        onDeleteCustomCatalog(cat.id)
-                                                        onMessage("Esercizio personalizzato eliminato.")
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
+                                    filterOptions.forEach { f ->
+                                        FilterChipPill(
+                                            label = f,
+                                            selected = catFilter == f,
+                                            onClick = { catFilter = f }
+                                        )
+                                    }
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    items(filteredCatalog, key = { it.id }) { cat ->
+                                        Surface(
+                                            shape = RoundedCornerShape(t.inputRadius),
+                                            color = t.surface2,
+                                            border = BorderStroke(1.dp, t.border),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = cat.name + if (cat.isCustom) " · tuo" else "",
+                                                        color = t.text,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    Text(
+                                                        text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
+                                                            (if (cat.isUnilateral) " · Uni" else "") +
+                                                            (if (cat.isTimed) " · Tempo" else ""),
+                                                        color = t.muted,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(Icons.Rounded.Delete, contentDescription = "Elimina", tint = t.err, modifier = Modifier.size(16.dp))
+                                                    if (cat.isCustom) {
+                                                        IconButton(
+                                                            onClick = {
+                                                                onDeleteCustomCatalog(cat.id)
+                                                                onMessage("Esercizio personalizzato eliminato.")
+                                                            },
+                                                            modifier = Modifier.size(32.dp)
+                                                        ) {
+                                                            Icon(Icons.Rounded.Delete, contentDescription = "Elimina", tint = t.err, modifier = Modifier.size(16.dp))
+                                                        }
+                                                    }
+                                                    OmniFitPillButton(
+                                                        text = "+",
+                                                        onClick = {
+                                                            val now = Clock.System.now().toEpochMilliseconds()
+                                                            onExercisesChange(
+                                                                normalizeSupersetTail(exercises + programExerciseFromCatalog(cat, now))
+                                                            )
+                                                            onMessage("+ ${cat.name}")
+                                                        },
+                                                        primary = true
+                                                    )
                                                 }
                                             }
-                                            OmniFitPillButton(
-                                                text = "+",
-                                                onClick = {
-                                                    val now = Clock.System.now().toEpochMilliseconds()
-                                                    onExercisesChange(
-                                                        normalizeSupersetTail(exercises + programExerciseFromCatalog(cat, now))
-                                                    )
-                                                    onMessage("+ ${cat.name}")
-                                                },
-                                                primary = true
-                                            )
                                         }
                                     }
                                 }
@@ -647,58 +695,70 @@ fun WorkoutExerciseEditor(
                 }
             }
 
-            // Import Single Workout sub-panel
+            // Import Single Workout Modal Dialog (isolated scroll)
             if (showImport && singleTemplatesToImport.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(t.inputRadius),
-                    color = t.surface2,
-                    border = BorderStroke(1.dp, t.accent),
-                    modifier = Modifier.fillMaxWidth()
+                Dialog(
+                    onDismissRequest = { showImport = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(t.cardRadius),
+                        color = t.surface,
+                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.7f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.65f)
+                            .padding(horizontal = 16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Importa da Scheda Singola", color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                            Text(
-                                text = "Chiudi",
-                                color = t.muted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.clickable { showImport = false }
-                            )
-                        }
-                        singleTemplatesToImport.forEach { single ->
-                            Surface(
-                                shape = RoundedCornerShape(t.inputRadius),
-                                color = t.surface,
-                                border = BorderStroke(1.dp, t.border),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val now = Clock.System.now().toEpochMilliseconds()
-                                        val cloned = single.exercises.mapIndexed { idx, ex ->
-                                            ex.copy(id = "imp_${now}_$idx")
-                                        }
-                                        onExercisesChange(normalizeSupersetTail(exercises + cloned))
-                                        showImport = false
-                                        onMessage("Importata \"${single.name}\"")
-                                    }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(single.name, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                        Text("${single.exercises.size} esercizi", color = t.muted, fontSize = 11.sp)
+                                Text("Importa da Scheda Singola", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                IconButton(onClick = { showImport = false }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Chiudi", tint = t.muted)
+                                }
+                            }
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(singleTemplatesToImport, key = { it.id }) { single ->
+                                    Surface(
+                                        shape = RoundedCornerShape(t.inputRadius),
+                                        color = t.surface2,
+                                        border = BorderStroke(1.dp, t.border),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                val now = Clock.System.now().toEpochMilliseconds()
+                                                val cloned = single.exercises.mapIndexed { idx, ex ->
+                                                    ex.copy(id = "imp_${now}_$idx")
+                                                }
+                                                onExercisesChange(normalizeSupersetTail(exercises + cloned))
+                                                showImport = false
+                                                onMessage("Importata \"${single.name}\"")
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(single.name, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                                Text("${single.exercises.size} esercizi", color = t.muted, fontSize = 11.sp)
+                                            }
+                                            Text("Importa", color = t.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
                                     }
-                                    Text("Importa", color = t.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

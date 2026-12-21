@@ -18,3 +18,6 @@ expect fun rememberAvatarPickerLauncher(onAvatarPicked: (String?) -> Unit): () -
 
 @Composable
 expect fun rememberLocalImageBitmap(path: String?): ImageBitmap?
+
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)

@@ -148,5 +148,7 @@ data class ActiveSessionDraft(
     val sessionNote: String = "",
     val lcaStatus: LcaTrafficLight = LcaTrafficLight.GREEN,
     val structureModified: Boolean = false,
-    val exercises: List<ActiveExerciseDraft> = emptyList()
+    val exercises: List<ActiveExerciseDraft> = emptyList(),
+    val accumulatedElapsedSec: Int = 0,
+    val timerRunningSinceEpochMs: Long? = null
 )

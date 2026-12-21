@@ -68,6 +68,7 @@ import com.omnifit.app.ui.components.programExerciseFromCatalog
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.OneRmCalculator
+import com.omnifit.shared.domain.SessionStopwatch
 import com.omnifit.shared.model.ActiveExerciseDraft
 import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.ActiveSetDraft
@@ -170,18 +171,23 @@ fun SedutaScreen(
     }
 
     val isPt = draft.source == WorkoutSource.COACH
+    val isTimerRunning = SessionStopwatch.isRunning(draft)
+    val hasTimerStarted = SessionStopwatch.hasStarted(draft)
+
     var nowEpochMs by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
-    LaunchedEffect(draft.startedAtEpochMs) {
-        while (true) {
-            nowEpochMs = Clock.System.now().toEpochMilliseconds()
+    LaunchedEffect(isTimerRunning, draft.timerRunningSinceEpochMs) {
+        nowEpochMs = Clock.System.now().toEpochMilliseconds()
+        while (isTimerRunning) {
             delay(1000)
+            nowEpochMs = Clock.System.now().toEpochMilliseconds()
         }
     }
-    val elapsedSec = ((nowEpochMs - draft.startedAtEpochMs) / 1000L).toInt().coerceAtLeast(0)
+    val elapsedSec = SessionStopwatch.currentElapsedSec(draft, nowEpochMs)
 
     var keypadTarget by remember { mutableStateOf<KeypadTarget?>(null) }
     var showAddLiveDialog by remember { mutableStateOf(false) }
     var showSummaryDialog by remember { mutableStateOf(false) }
+    var resumeTimerOnSummaryCancel by remember { mutableStateOf(false) }
     var confirmResetArmed by remember { mutableStateOf(false) }
     var structureDismissed by remember { mutableStateOf(false) }
 
@@ -211,7 +217,7 @@ fun SedutaScreen(
     val doneSets = draft.exercises.sumOf { ex -> ex.sets.count { it.completed } }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Session Header
+        // Session Header with explicit Stopwatch Start / Pause / Resume control
         OmniFitCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -221,7 +227,8 @@ fun SedutaScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(draft.title, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
-                        text = "Serie $doneSets/$totalSets · Tempo ${fmtClock(elapsedSec)}",
+                        text = "Serie $doneSets/$totalSets · Tempo ${fmtClock(elapsedSec)}" +
+                            if (!hasTimerStarted) " (pronto)" else if (!isTimerRunning) " (in pausa)" else "",
                         color = t.muted,
                         fontSize = 12.sp
                     )
@@ -240,6 +247,39 @@ fun SedutaScreen(
                     )
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OmniFitPillButton(
+                    text = when {
+                        isTimerRunning -> "⏸ Pausa"
+                        hasTimerStarted -> "▶ Riprendi"
+                        else -> "▶ Avvia seduta"
+                    },
+                    onClick = {
+                        val now = Clock.System.now().toEpochMilliseconds()
+                        nowEpochMs = now
+                        val nextDraft = if (isTimerRunning) {
+                            SessionStopwatch.pause(draft, now)
+                        } else {
+                            SessionStopwatch.startOrResume(draft, now)
+                        }
+                        onDraftChange(nextDraft)
+                    },
+                    primary = !isTimerRunning,
+                    soft = isTimerRunning
+                )
+                Text(
+                    text = fmtClock(elapsedSec),
+                    color = if (isTimerRunning) t.accent else t.muted,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
             LinearProgressIndicator(
                 progress = { if (totalSets > 0) doneSets.toFloat() / totalSets.toFloat() else 0f },
                 color = t.accent,
@@ -248,28 +288,6 @@ fun SedutaScreen(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(999.dp))
-            )
-        }
-
-        // Note Level 1: General session note
-        OmniFitCard(tonal = true) {
-            OmniFitSectionLabel("Nota generale della seduta")
-            OutlinedTextField(
-                value = draft.sessionNote,
-                onValueChange = { onDraftChange(draft.copy(sessionNote = it)) },
-                placeholder = { Text("Scrivi come ti senti oggi...", fontSize = 12.sp) },
-                minLines = 2,
-                maxLines = 4,
-                shape = RoundedCornerShape(t.inputRadius),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = t.accent,
-                    unfocusedBorderColor = t.border,
-                    focusedTextColor = t.text,
-                    unfocusedTextColor = t.text,
-                    focusedContainerColor = t.surface,
-                    unfocusedContainerColor = t.surface
-                ),
-                modifier = Modifier.fillMaxWidth()
             )
         }
 
@@ -712,7 +730,14 @@ fun SedutaScreen(
                                                         if (i == exIdx) item.copy(sets = item.sets.map { st -> if (st.setNumber == s.setNumber) updatedSet else st })
                                                         else item
                                                     }
-                                                    onDraftChange(draft.copy(exercises = nextList))
+                                                    val updatedDraft = draft.copy(exercises = nextList).let { d ->
+                                                        if (!SessionStopwatch.hasStarted(d)) {
+                                                            val now = Clock.System.now().toEpochMilliseconds()
+                                                            nowEpochMs = now
+                                                            SessionStopwatch.startOrResume(d, now)
+                                                        } else d
+                                                    }
+                                                    onDraftChange(updatedDraft)
                                                     onSetChecked(ex.restSec, ex.name, ex.supersetWithNext)
                                                 } else {
                                                     val nextList = draft.exercises.mapIndexed { i, item ->
@@ -886,7 +911,16 @@ fun SedutaScreen(
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OmniFitPillButton(
                 text = "Termina & Salva Seduta ($doneSets/$totalSets serie)",
-                onClick = { showSummaryDialog = true },
+                onClick = {
+                    val wasRunning = SessionStopwatch.isRunning(draft)
+                    resumeTimerOnSummaryCancel = wasRunning
+                    if (wasRunning) {
+                        val now = Clock.System.now().toEpochMilliseconds()
+                        nowEpochMs = now
+                        onDraftChange(SessionStopwatch.pause(draft, now))
+                    }
+                    showSummaryDialog = true
+                },
                 primary = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1059,12 +1093,25 @@ fun SedutaScreen(
             pe.name to best.roundedKg
         }
 
+        val dismissAndMaybeResume = {
+            showSummaryDialog = false
+            if (resumeTimerOnSummaryCancel) {
+                val now = Clock.System.now().toEpochMilliseconds()
+                nowEpochMs = now
+                onDraftChange(SessionStopwatch.startOrResume(draft, now))
+                resumeTimerOnSummaryCancel = false
+            }
+        }
+
         AlertDialog(
-            onDismissRequest = { showSummaryDialog = false },
+            onDismissRequest = dismissAndMaybeResume,
             containerColor = t.surface,
             title = { Text("Riepilogo Fine Seduta", color = t.text, fontWeight = FontWeight.ExtraBold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(draft.title, color = t.muted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Surface(color = t.surface2, shape = RoundedCornerShape(t.inputRadius), modifier = Modifier.weight(1f)) {
@@ -1095,6 +1142,28 @@ fun SedutaScreen(
                         }
                     }
 
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        OmniFitSectionLabel("Nota generale della seduta")
+                        OutlinedTextField(
+                            value = draft.sessionNote,
+                            onValueChange = { onDraftChange(draft.copy(sessionNote = it)) },
+                            placeholder = { Text("Come ti sei sentito oggi? Energia, focus, fastidi...", fontSize = 12.sp) },
+                            minLines = 2,
+                            maxLines = 4,
+                            shape = RoundedCornerShape(t.inputRadius),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = t.accent,
+                                unfocusedBorderColor = t.border,
+                                focusedTextColor = t.text,
+                                unfocusedTextColor = t.text,
+                                focusedContainerColor = t.surface2,
+                                unfocusedContainerColor = t.surface2,
+                                cursorColor = t.accent
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     Text(
                         text = "Salvando aggiorni Diario cronologico, riferimenti della prossima seduta, Progressi 1RM e Calendario locale.",
                         color = t.muted,
@@ -1112,6 +1181,7 @@ fun SedutaScreen(
                             return@OmniFitPillButton
                         }
                         val completedAt = Clock.System.now().toEpochMilliseconds()
+                        val finalDurationSec = SessionStopwatch.currentElapsedSec(draft, completedAt)
                         val log = WorkoutSessionLog(
                             id = "log_$completedAt",
                             source = draft.source,
@@ -1121,7 +1191,7 @@ fun SedutaScreen(
                             workoutName = draft.title,
                             startedAtEpochMs = draft.startedAtEpochMs,
                             completedAtEpochMs = completedAt,
-                            durationSec = elapsedSec,
+                            durationSec = finalDurationSec,
                             sessionNote = draft.sessionNote.trim(),
                             lcaStatus = if (isPt) draft.lcaStatus else null,
                             exercises = draft.exercises.mapNotNull { exDraft ->
@@ -1149,6 +1219,7 @@ fun SedutaScreen(
                             }
                         )
                         showSummaryDialog = false
+                        resumeTimerOnSummaryCancel = false
                         holdExId = null
                         onFinishAndSave(log)
                     },
@@ -1156,7 +1227,7 @@ fun SedutaScreen(
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showSummaryDialog = false }) {
+                TextButton(onClick = dismissAndMaybeResume) {
                     Text("Continua", color = t.muted)
                 }
             }

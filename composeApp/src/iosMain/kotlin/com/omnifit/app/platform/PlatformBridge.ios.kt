@@ -27,3 +27,6 @@ actual fun rememberAvatarPickerLauncher(onAvatarPicked: (String?) -> Unit): () -
 
 @Composable
 actual fun rememberLocalImageBitmap(path: String?): ImageBitmap? = null
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
