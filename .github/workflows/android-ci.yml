@@ -27,7 +27,22 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Decode persistent Android keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${KEYSTORE_B64}" ]; then
+            KS_PATH="${RUNNER_TEMP}/omnifit-signing.jks"
+            printf '%s' "${KEYSTORE_B64}" | base64 --decode > "${KS_PATH}"
+            chmod 600 "${KS_PATH}"
+            echo "ANDROID_KEYSTORE_PATH=${KS_PATH}" >> "${GITHUB_ENV}"
+          fi
+
       - name: Run shared tests and build debug APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :shared:jvmTest :composeApp:assembleDebug
 
       - name: Upload Debug APK Artifact
@@ -43,6 +58,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_PATH:-}" ] || [ ! -f "${ANDROID_KEYSTORE_PATH}" ]; then
+            echo "ERROR: Persistent signing keystore missing! Refusing to publish ephemeral-signed APK."
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "${APKSIGNER}" verify --print-certs composeApp/build/outputs/apk/debug/composeApp-debug.apk | tee /tmp/apk-cert.txt
+          grep -q "CN=OmniFit" /tmp/apk-cert.txt
           cp composeApp/build/outputs/apk/debug/composeApp-debug.apk "OmniFit-${TAG}.apk"
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" "OmniFit-${TAG}.apk" --clobber
@@ -52,3 +75,7 @@ jobs:
               --title "OmniFit ${TAG}" \
               --notes "APK Android di collaudo generato automaticamente da GitHub Actions (branch \`test\`)."
           fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/omnifit-signing.jks"
