@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +69,7 @@ import com.omnifit.app.ui.components.programExerciseFromCatalog
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.OneRmCalculator
+import com.omnifit.shared.domain.ResolvedActiveProgram
 import com.omnifit.shared.domain.SessionStopwatch
 import com.omnifit.shared.model.ActiveExerciseDraft
 import com.omnifit.shared.model.ActiveSessionDraft
@@ -98,6 +100,7 @@ fun SedutaScreen(
     profile: UserProfile,
     preferences: UserPreferences,
     draft: ActiveSessionDraft?,
+    resolvedActiveProgram: ResolvedActiveProgram?,
     personalTemplates: List<WorkoutDayTemplate>,
     personalMesocycles: List<Mesocycle>,
     catalog: List<CatalogExercise>,
@@ -106,6 +109,8 @@ fun SedutaScreen(
     onPersistStructureToBase: (ActiveSessionDraft) -> Unit,
     onFinishAndSave: (WorkoutSessionLog) -> Unit,
     onResetDraft: () -> Unit,
+    onStartFromActiveSingle: (WorkoutDayTemplate) -> Unit,
+    onStartFromActiveMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
     onNewSingle: () -> Unit,
     onNewMesocycle: () -> Unit,
     onGoToOggi: () -> Unit,
@@ -117,8 +122,124 @@ fun SedutaScreen(
     val t = LocalOmniFitTokens.current
     val isCoachMode = profile.coachEnabled && profile.activeMode == AppMode.COACH
 
-    // True empty state in Personale when no templates/mesocycles AND no draft
+    // No open draft: if an Active Personal Program is set, propose 1-tap launch right here
     if (draft == null) {
+        if (!isCoachMode && resolvedActiveProgram != null) {
+            OmniFitCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        color = t.accentSoft,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            text = "★ PROGRAMMA ATTIVO PRONTO",
+                            color = t.accentSoftFg,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.7.sp,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    when (resolvedActiveProgram) {
+                        is ResolvedActiveProgram.ActiveSingle -> {
+                            val tpl = resolvedActiveProgram.template
+                            val totalSets = tpl.exercises.sumOf { it.setsCount }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(tpl.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = "${tpl.exercises.size} esercizi · $totalSets serie" +
+                                        if (tpl.warmupNote.isNotBlank()) " · Risc.: ${tpl.warmupNote}" else "",
+                                    color = t.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            OmniFitPillButton(
+                                text = "Inizia ${tpl.name}",
+                                onClick = { onStartFromActiveSingle(tpl) },
+                                primary = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        is ResolvedActiveProgram.ActiveMesocycle -> {
+                            val meso = resolvedActiveProgram.mesocycle
+                            val week = resolvedActiveProgram.currentWeek
+                            val nextDay = resolvedActiveProgram.nextSuggestedDay
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(meso.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    text = "Settimana ${week?.weekNumber ?: 1} di ${meso.weeks.size}" +
+                                        if (week?.isDeload == true) " · Scarico" else " · ${meso.splitName}",
+                                    color = t.muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (week != null && nextDay != null) {
+                                val nextSets = nextDay.exercises.sumOf { it.setsCount }
+                                Surface(
+                                    shape = RoundedCornerShape(t.inputRadius),
+                                    color = t.surface2,
+                                    border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text("PROSSIMA GIORNATA CONSIGLIATA", color = t.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        Text(nextDay.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "${nextDay.exercises.size} esercizi · $nextSets serie",
+                                            color = t.muted,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                                OmniFitPillButton(
+                                    text = "Inizia ${nextDay.name}",
+                                    onClick = { onStartFromActiveMesoDay(meso, week.weekNumber, nextDay) },
+                                    primary = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                val otherDays = week.days.filter { it.id != nextDay.id }
+                                if (otherDays.isNotEmpty()) {
+                                    Text("Oppure apri un'altra giornata:", color = t.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        otherDays.forEach { other ->
+                                            OmniFitPillButton(
+                                                text = other.name,
+                                                onClick = { onStartFromActiveMesoDay(meso, week.weekNumber, other) },
+                                                primary = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    OmniFitPillButton(
+                        text = "Cambia programma in Oggi",
+                        onClick = onGoToOggi,
+                        primary = false,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            return
+        }
+
+        // True empty state in Personale when no templates/mesocycles AND no draft
         val hasPersonal = personalTemplates.isNotEmpty() || personalMesocycles.isNotEmpty()
         OmniFitCard {
             Column(
@@ -142,7 +263,7 @@ fun SedutaScreen(
                     text = when {
                         isCoachMode -> "Apri una seduta del tuo Coach dalla schermata Oggi."
                         !hasPersonal -> "Non hai nessuna scheda in modalità Personale. Creane una nuova per iniziare (nessun fallback su Coach)."
-                        else -> "Scegli una scheda o una giornata del tuo mesociclo da Oggi per iniziare."
+                        else -> "Scegli una scheda o imposta un Programma Attivo da Oggi per averlo subito pronto qui."
                     },
                     color = t.muted,
                     fontSize = 13.sp,
