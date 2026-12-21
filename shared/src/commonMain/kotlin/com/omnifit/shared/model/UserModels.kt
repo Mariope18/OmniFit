@@ -42,6 +42,18 @@ data class UserProfile(
 )
 
 @Serializable
+enum class ActiveProgramKind {
+    MESOCYCLE,
+    SINGLE
+}
+
+@Serializable
+data class ActiveProgramSelection(
+    val kind: ActiveProgramKind,
+    val id: String
+)
+
+@Serializable
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK_SPORT,
     val effortScale: EffortScale = EffortScale.RIR,
@@ -51,5 +63,6 @@ data class UserPreferences(
     val diaryAlwaysOpen: Boolean = false,
     val autoSyncCalendar: Boolean = false,
     val tracked1RmExerciseIds: List<String> = emptyList(),
-    val visibleOptionalMeasures: List<OptionalMeasureType> = OptionalMeasureType.entries
+    val visibleOptionalMeasures: List<OptionalMeasureType> = OptionalMeasureType.entries,
+    val activePersonalProgram: ActiveProgramSelection? = null
 )

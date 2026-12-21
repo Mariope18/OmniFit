@@ -69,10 +69,13 @@ import com.omnifit.app.ui.SedutaScreen
 import com.omnifit.app.ui.SettingsScreen
 import com.omnifit.app.ui.SingleWorkoutEditorScreen
 import com.omnifit.app.ui.components.FloatingRestTimerBar
+import com.omnifit.shared.domain.ActiveProgramResolver
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.MesocycleGenerator
 import com.omnifit.shared.domain.SessionStopwatch
 import com.omnifit.shared.model.ActiveExerciseDraft
+import com.omnifit.shared.model.ActiveProgramKind
+import com.omnifit.shared.model.ActiveProgramSelection
 import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.ActiveSetDraft
 import com.omnifit.shared.model.ActiveWorkoutKind
@@ -172,6 +175,19 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
         if (isCoachMode) draft.source == WorkoutSource.COACH
         else draft.source == WorkoutSource.PERSONAL
     }
+    val resolvedActivePersonalProgram = remember(
+        preferences.activePersonalProgram,
+        personalMesocycles,
+        personalTemplates,
+        logs
+    ) {
+        ActiveProgramResolver.resolve(
+            selection = preferences.activePersonalProgram,
+            mesocycles = personalMesocycles,
+            templates = personalTemplates,
+            logs = logs
+        )
+    }
 
     fun startDraftFromTemplate(ref: ActiveWorkoutRef, title: String, day: WorkoutDayTemplate) {
         val now = Clock.System.now().toEpochMilliseconds()
@@ -249,9 +265,21 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         effortScale = preferences.effortScale,
                         onBack = { overlay = OverlayRoute.None },
                         onSave = { saved ->
-                            scope.launch { deps.repository.upsertTemplate(saved) }
+                            val autoActivate = route.existing == null && resolvedActivePersonalProgram == null
+                            scope.launch {
+                                deps.repository.upsertTemplate(saved)
+                                if (autoActivate) {
+                                    deps.settings.setActivePersonalProgram(
+                                        ActiveProgramSelection(ActiveProgramKind.SINGLE, saved.id)
+                                    )
+                                }
+                            }
                             overlay = OverlayRoute.None
-                            toastMessage = if (route.existing == null) "Nuova Scheda Singola salvata!" else "Scheda aggiornata!"
+                            toastMessage = when {
+                                autoActivate -> "Scheda \"${saved.name}\" creata e resa Attiva!"
+                                route.existing == null -> "Nuova Scheda Singola salvata!"
+                                else -> "Scheda aggiornata!"
+                            }
                         },
                         onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
                         onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
@@ -267,9 +295,21 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         effortScale = preferences.effortScale,
                         onBack = { overlay = OverlayRoute.None },
                         onSave = { saved ->
-                            scope.launch { deps.repository.upsertMesocycle(saved) }
+                            val autoActivate = route.existing == null && resolvedActivePersonalProgram == null
+                            scope.launch {
+                                deps.repository.upsertMesocycle(saved)
+                                if (autoActivate) {
+                                    deps.settings.setActivePersonalProgram(
+                                        ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, saved.id)
+                                    )
+                                }
+                            }
                             overlay = OverlayRoute.None
-                            toastMessage = if (route.existing == null) "Mesociclo \"${saved.name}\" creato!" else "Mesociclo aggiornato!"
+                            toastMessage = when {
+                                autoActivate -> "Mesociclo \"${saved.name}\" creato e reso Attivo!"
+                                route.existing == null -> "Mesociclo \"${saved.name}\" creato!"
+                                else -> "Mesociclo aggiornato!"
+                            }
                         },
                         onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
                         onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
@@ -386,9 +426,18 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         personalMesocycles = personalMesocycles,
                                         coachMesocycles = coachMesocycles,
                                         coachTemplates = coachTemplates,
+                                        resolvedActiveProgram = resolvedActivePersonalProgram,
                                         logs = logs,
                                         lcaStatus = lcaStatus,
                                         onLcaChange = { lcaStatus = it },
+                                        onSetActiveProgram = { sel ->
+                                            scope.launch { deps.settings.setActivePersonalProgram(sel) }
+                                            toastMessage = if (sel == null) {
+                                                "Programma attivo disattivato."
+                                            } else {
+                                                "Programma attivo aggiornato!"
+                                            }
+                                        },
                                         onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
                                         onEditSingle = { overlay = OverlayRoute.SingleEditor(it) },
                                         onDeleteSingle = { deleteRequest = DeleteRequest.Single(it) },
@@ -465,6 +514,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         profile = profile,
                                         preferences = preferences,
                                         draft = visibleDraft,
+                                        resolvedActiveProgram = resolvedActivePersonalProgram,
                                         personalTemplates = personalTemplates,
                                         personalMesocycles = personalMesocycles,
                                         catalog = catalog,
@@ -525,6 +575,25 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                 )
                                                 scope.launch { deps.settings.saveActiveSessionDraft(reset) }
                                             }
+                                        },
+                                        onStartFromActiveSingle = { tpl ->
+                                            startDraftFromTemplate(
+                                                ref = ActiveWorkoutRef(kind = ActiveWorkoutKind.SINGLE, singleTemplateId = tpl.id),
+                                                title = tpl.name,
+                                                day = tpl
+                                            )
+                                        },
+                                        onStartFromActiveMesoDay = { meso, weekNum, day ->
+                                            startDraftFromTemplate(
+                                                ref = ActiveWorkoutRef(
+                                                    kind = ActiveWorkoutKind.MESOCYCLE,
+                                                    mesocycleId = meso.id,
+                                                    weekNumber = weekNum,
+                                                    dayId = day.id
+                                                ),
+                                                title = "${meso.name} · S$weekNum · ${day.name}",
+                                                day = day
+                                            )
                                         },
                                         onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
                                         onNewMesocycle = { overlay = OverlayRoute.MesoWizard(null) },
@@ -687,11 +756,21 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                     if (activeDraft?.ref?.singleTemplateId == req.template.id) {
                                         deps.settings.saveActiveSessionDraft(null)
                                     }
+                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.SINGLE &&
+                                        preferences.activePersonalProgram?.id == req.template.id
+                                    ) {
+                                        deps.settings.setActivePersonalProgram(null)
+                                    }
                                 }
                                 is DeleteRequest.Meso -> {
                                     deps.repository.deleteMesocycle(req.meso.id)
                                     if (activeDraft?.ref?.mesocycleId == req.meso.id) {
                                         deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
+                                        preferences.activePersonalProgram?.id == req.meso.id
+                                    ) {
+                                        deps.settings.setActivePersonalProgram(null)
                                     }
                                 }
                             }
@@ -708,12 +787,22 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                     if (activeDraft?.ref?.singleTemplateId == req.template.id) {
                                         deps.settings.saveActiveSessionDraft(null)
                                     }
+                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.SINGLE &&
+                                        preferences.activePersonalProgram?.id == req.template.id
+                                    ) {
+                                        deps.settings.setActivePersonalProgram(null)
+                                    }
                                 }
                                 is DeleteRequest.Meso -> {
                                     deps.repository.deleteMesocycle(req.meso.id)
                                     logs.filter { it.mesocycleId == req.meso.id }.forEach { deps.repository.deleteLog(it.id) }
                                     if (activeDraft?.ref?.mesocycleId == req.meso.id) {
                                         deps.settings.saveActiveSessionDraft(null)
+                                    }
+                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
+                                        preferences.activePersonalProgram?.id == req.meso.id
+                                    ) {
+                                        deps.settings.setActivePersonalProgram(null)
                                     }
                                 }
                             }

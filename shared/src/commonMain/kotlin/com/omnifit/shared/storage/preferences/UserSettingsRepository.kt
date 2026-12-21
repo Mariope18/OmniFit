@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.omnifit.shared.model.ActiveProgramSelection
 import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.AppMode
 import com.omnifit.shared.model.EffortScale
@@ -102,6 +103,10 @@ class UserSettingsRepository(
 
     suspend fun setEffortScale(effortScale: EffortScale) {
         updatePreferences { it.copy(effortScale = effortScale) }
+    }
+
+    suspend fun setActivePersonalProgram(selection: ActiveProgramSelection?) {
+        updatePreferences { it.copy(activePersonalProgram = selection) }
     }
 
     suspend fun replaceAll(profile: UserProfile, preferences: UserPreferences) {
