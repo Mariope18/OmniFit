@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omnifit.app.platform.KeepScreenAwakeEffect
+import com.omnifit.app.platform.PlatformBackHandler
 import com.omnifit.app.platform.rememberOmniFitDependencies
 import com.omnifit.app.platform.rememberRestTimerController
 import com.omnifit.app.theme.LocalOmniFitTokens
@@ -70,6 +71,7 @@ import com.omnifit.app.ui.SingleWorkoutEditorScreen
 import com.omnifit.app.ui.components.FloatingRestTimerBar
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.MesocycleGenerator
+import com.omnifit.shared.domain.SessionStopwatch
 import com.omnifit.shared.model.ActiveExerciseDraft
 import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.ActiveSetDraft
@@ -157,6 +159,14 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
         enabled = preferences.keepScreenAwake && overlay == OverlayRoute.None && currentTab == MainTab.SEDUTA
     )
 
+    // Handle native Android swipe-back gesture cleanly instead of closing the app
+    PlatformBackHandler(enabled = overlay != OverlayRoute.None) {
+        overlay = OverlayRoute.None
+    }
+    PlatformBackHandler(enabled = overlay == OverlayRoute.None && currentTab != MainTab.OGGI) {
+        currentTab = MainTab.OGGI
+    }
+
     val isCoachMode = profile.coachEnabled && profile.activeMode == AppMode.COACH
     val visibleDraft = activeDraft?.takeIf { draft ->
         if (isCoachMode) draft.source == WorkoutSource.COACH
@@ -170,6 +180,8 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
             title = title,
             source = day.source,
             startedAtEpochMs = now,
+            accumulatedElapsedSec = 0,
+            timerRunningSinceEpochMs = null,
             lcaStatus = lcaStatus,
             exercises = day.exercises.map { pe ->
                 val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
@@ -499,8 +511,8 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         onResetDraft = {
                                             restTimerController.skip()
                                             visibleDraft?.let { d ->
-                                                val reset = d.copy(
-                                                    startedAtEpochMs = Clock.System.now().toEpochMilliseconds(),
+                                                val now = Clock.System.now().toEpochMilliseconds()
+                                                val reset = SessionStopwatch.reset(d, now).copy(
                                                     sessionNote = "",
                                                     exercises = d.exercises.map { ex ->
                                                         ex.copy(
