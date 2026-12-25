@@ -101,8 +101,7 @@ fun SedutaScreen(
     preferences: UserPreferences,
     draft: ActiveSessionDraft?,
     resolvedActiveProgram: ResolvedActiveProgram?,
-    personalTemplates: List<WorkoutDayTemplate>,
-    personalMesocycles: List<Mesocycle>,
+    personalSchede: List<Mesocycle>,
     catalog: List<CatalogExercise>,
     logs: List<WorkoutSessionLog>,
     onDraftChange: (ActiveSessionDraft) -> Unit,
@@ -111,8 +110,7 @@ fun SedutaScreen(
     onResetDraft: () -> Unit,
     onStartFromActiveSingle: (WorkoutDayTemplate) -> Unit,
     onStartFromActiveMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
-    onNewSingle: () -> Unit,
-    onNewMesocycle: () -> Unit,
+    onNewScheda: () -> Unit,
     onGoToOggi: () -> Unit,
     onSetChecked: (restSec: Int, exerciseName: String, isSupersetStep: Boolean) -> Unit,
     onHoldTimerCompleted: () -> Unit,
@@ -122,7 +120,7 @@ fun SedutaScreen(
     val t = LocalOmniFitTokens.current
     val isCoachMode = profile.coachEnabled && profile.activeMode == AppMode.COACH
 
-    // No open draft: if an Active Personal Program is set, propose 1-tap launch right here
+    // No open draft: if an Active Personal Scheda is set, propose 1-tap launch right here
     if (draft == null) {
         if (!isCoachMode && resolvedActiveProgram != null) {
             OmniFitCard {
@@ -136,7 +134,7 @@ fun SedutaScreen(
                         border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
                     ) {
                         Text(
-                            text = "★ PROGRAMMA ATTIVO PRONTO",
+                            text = "★ SCHEDA ATTIVA PRONTA",
                             color = t.accentSoftFg,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -167,14 +165,20 @@ fun SedutaScreen(
                         }
 
                         is ResolvedActiveProgram.ActiveMesocycle -> {
-                            val meso = resolvedActiveProgram.mesocycle
+                            val scheda = resolvedActiveProgram.mesocycle
                             val week = resolvedActiveProgram.currentWeek
                             val nextDay = resolvedActiveProgram.nextSuggestedDay
+                            val daysCount = week?.days?.size ?: 0
+                            val dayWord = if (daysCount == 1) "giorno" else "giorni"
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(meso.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(scheda.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    text = "Settimana ${week?.weekNumber ?: 1} di ${meso.weeks.size}" +
-                                        if (week?.isDeload == true) " · Scarico" else " · ${meso.splitName}",
+                                    text = if (scheda.hasWeeks) {
+                                        "Settimana ${week?.weekNumber ?: 1} di ${scheda.weeks.size}" +
+                                            if (week?.isDeload == true) " · Scarico" else " · $daysCount $dayWord/sett"
+                                    } else {
+                                        "Scheda libera · $daysCount $dayWord"
+                                    },
                                     color = t.muted,
                                     fontSize = 12.sp
                                 )
@@ -191,7 +195,9 @@ fun SedutaScreen(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Text("PROSSIMA GIORNATA CONSIGLIATA", color = t.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        if (daysCount > 1) {
+                                            Text("PROSSIMA GIORNATA CONSIGLIATA", color = t.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
                                         Text(nextDay.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                                         Text(
                                             text = "${nextDay.exercises.size} esercizi · $nextSets serie",
@@ -202,7 +208,7 @@ fun SedutaScreen(
                                 }
                                 OmniFitPillButton(
                                     text = "Inizia ${nextDay.name}",
-                                    onClick = { onStartFromActiveMesoDay(meso, week.weekNumber, nextDay) },
+                                    onClick = { onStartFromActiveMesoDay(scheda, week.weekNumber, nextDay) },
                                     primary = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -218,7 +224,7 @@ fun SedutaScreen(
                                         otherDays.forEach { other ->
                                             OmniFitPillButton(
                                                 text = other.name,
-                                                onClick = { onStartFromActiveMesoDay(meso, week.weekNumber, other) },
+                                                onClick = { onStartFromActiveMesoDay(scheda, week.weekNumber, other) },
                                                 primary = false
                                             )
                                         }
@@ -229,7 +235,7 @@ fun SedutaScreen(
                     }
 
                     OmniFitPillButton(
-                        text = "Cambia programma in Oggi",
+                        text = "Cambia scheda in Oggi",
                         onClick = onGoToOggi,
                         primary = false,
                         modifier = Modifier.fillMaxWidth()
@@ -239,8 +245,8 @@ fun SedutaScreen(
             return
         }
 
-        // True empty state in Personale when no templates/mesocycles AND no draft
-        val hasPersonal = personalTemplates.isNotEmpty() || personalMesocycles.isNotEmpty()
+        // True empty state in Personale when no schede AND no draft
+        val hasPersonal = personalSchede.isNotEmpty()
         OmniFitCard {
             Column(
                 modifier = Modifier
@@ -263,7 +269,7 @@ fun SedutaScreen(
                     text = when {
                         isCoachMode -> "Apri una seduta del tuo Coach dalla schermata Oggi."
                         !hasPersonal -> "Non hai nessuna scheda in modalità Personale. Creane una nuova per iniziare (nessun fallback su Coach)."
-                        else -> "Scegli una scheda o imposta un Programma Attivo da Oggi per averlo subito pronto qui."
+                        else -> "Scegli una scheda o imposta una Scheda Attiva da Oggi per averla subito pronta qui."
                     },
                     color = t.muted,
                     fontSize = 13.sp,
@@ -271,13 +277,12 @@ fun SedutaScreen(
                     lineHeight = 19.sp
                 )
                 if (!isCoachMode && !hasPersonal) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OmniFitPillButton("+ Nuova Scheda", onClick = onNewSingle, primary = true, modifier = Modifier.weight(1f))
-                        OmniFitPillButton("+ Mesociclo", onClick = onNewMesocycle, primary = true, modifier = Modifier.weight(1f))
-                    }
+                    OmniFitPillButton(
+                        text = "+ Nuova Scheda",
+                        onClick = onNewScheda,
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
                 OmniFitPillButton(
                     text = "Vai a Oggi",

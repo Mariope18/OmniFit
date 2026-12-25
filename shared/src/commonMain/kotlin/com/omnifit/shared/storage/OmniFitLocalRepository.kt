@@ -1,5 +1,8 @@
 package com.omnifit.shared.storage
 
+import com.omnifit.shared.domain.MesocycleGenerator
+import com.omnifit.shared.model.ActiveProgramKind
+import com.omnifit.shared.model.ActiveProgramSelection
 import com.omnifit.shared.model.BodyMeasurementEntry
 import com.omnifit.shared.model.CatalogExercise
 import com.omnifit.shared.model.DefaultCatalog
@@ -84,6 +87,46 @@ class OmniFitLocalRepository(
 
     suspend fun deleteMesocycle(id: String) {
         programDao.deleteMesocycleById(id)
+    }
+
+    suspend fun migrateLegacyPersonalTemplatesToSchede() {
+        val legacySingles = programDao.getAllTemplatesOnce()
+            .map { it.toDomain() }
+            .filter { it.source == WorkoutSource.PERSONAL }
+        if (legacySingles.isEmpty()) return
+
+        val currentPrefs = settings.getPreferencesOnce()
+        val now = Clock.System.now().toEpochMilliseconds()
+
+        legacySingles.forEachIndexed { idx, tpl ->
+            val migratedId = "scheda_${tpl.id}"
+            val normalizedDay = tpl.copy(
+                dayCode = "A",
+                source = WorkoutSource.PERSONAL
+            )
+            val migrated = Mesocycle(
+                id = migratedId,
+                name = tpl.name,
+                source = WorkoutSource.PERSONAL,
+                weeks = MesocycleGenerator.generateFreeWeek(listOf(normalizedDay), WorkoutSource.PERSONAL),
+                isActive = true,
+                createdAtEpochMs = now + idx,
+                splitName = "Libera · 1 giorno",
+                deloadLastWeek = false,
+                templateDays = listOf(normalizedDay),
+                selectedWeek = 1,
+                hasWeeks = false
+            )
+            programDao.upsertMesocycle(migrated.toEntity())
+            programDao.deleteTemplateById(tpl.id)
+
+            val activeSel = currentPrefs.activePersonalProgram
+            if (activeSel?.kind == ActiveProgramKind.SINGLE && activeSel.id == tpl.id) {
+                settings.setActivePersonalProgram(
+                    ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, migratedId)
+                )
+            }
+        }
     }
 
     suspend fun upsertLog(log: WorkoutSessionLog) {

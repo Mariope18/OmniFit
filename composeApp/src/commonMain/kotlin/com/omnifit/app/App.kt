@@ -60,14 +60,13 @@ import com.omnifit.app.theme.OmniFitTheme
 import com.omnifit.app.ui.CalendarDialog
 import com.omnifit.app.ui.HistorySafeDeleteDialog
 import com.omnifit.app.ui.MesocycleSingleWeekDayEditorScreen
-import com.omnifit.app.ui.MesocycleWizardScreen
 import com.omnifit.app.ui.MisureScreen
 import com.omnifit.app.ui.OggiScreen
 import com.omnifit.app.ui.ProfileScreen
 import com.omnifit.app.ui.ProgressiScreen
+import com.omnifit.app.ui.SchedaWizardScreen
 import com.omnifit.app.ui.SedutaScreen
 import com.omnifit.app.ui.SettingsScreen
-import com.omnifit.app.ui.SingleWorkoutEditorScreen
 import com.omnifit.app.ui.components.FloatingRestTimerBar
 import com.omnifit.shared.domain.ActiveProgramResolver
 import com.omnifit.shared.domain.ExerciseHistoryResolver
@@ -103,14 +102,8 @@ private sealed interface OverlayRoute {
     data object None : OverlayRoute
     data object Profile : OverlayRoute
     data object Settings : OverlayRoute
-    data class SingleEditor(val existing: WorkoutDayTemplate?) : OverlayRoute
-    data class MesoWizard(val existing: Mesocycle?) : OverlayRoute
-    data class MesoDayEditor(val meso: Mesocycle, val weekNumber: Int, val day: WorkoutDayTemplate) : OverlayRoute
-}
-
-private sealed interface DeleteRequest {
-    data class Single(val template: WorkoutDayTemplate) : DeleteRequest
-    data class Meso(val meso: Mesocycle) : DeleteRequest
+    data class SchedaWizard(val existing: Mesocycle?) : OverlayRoute
+    data class SchedaDayEditor(val scheda: Mesocycle, val weekNumber: Int, val day: WorkoutDayTemplate) : OverlayRoute
 }
 
 @Composable
@@ -125,7 +118,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
     val logs by deps.repository.logsFlow.collectAsState(initial = emptyList())
     val measurements by deps.repository.measurementsFlow.collectAsState(initial = emptyList())
     val personalTemplates by deps.repository.observeTemplates(WorkoutSource.PERSONAL).collectAsState(initial = emptyList())
-    val personalMesocycles by deps.repository.observeMesocycles(WorkoutSource.PERSONAL).collectAsState(initial = emptyList())
+    val personalSchede by deps.repository.observeMesocycles(WorkoutSource.PERSONAL).collectAsState(initial = emptyList())
     val coachTemplates by deps.repository.observeTemplates(WorkoutSource.COACH).collectAsState(initial = emptyList())
     val coachMesocycles by deps.repository.observeMesocycles(WorkoutSource.COACH).collectAsState(initial = emptyList())
 
@@ -137,13 +130,14 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
 
     var currentTab by remember { mutableStateOf(MainTab.OGGI) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
-    var deleteRequest by remember { mutableStateOf<DeleteRequest?>(null) }
+    var deleteSchedaRequest by remember { mutableStateOf<Mesocycle?>(null) }
     var showCalendarDialog by remember { mutableStateOf(false) }
     var lcaStatus by remember { mutableStateOf(LcaTrafficLight.GREEN) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         deps.repository.ensureDefaultCatalogSeeded()
+        deps.repository.migrateLegacyPersonalTemplatesToSchede()
     }
 
     LaunchedEffect(preferences.themeMode) {
@@ -177,17 +171,38 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
     }
     val resolvedActivePersonalProgram = remember(
         preferences.activePersonalProgram,
-        personalMesocycles,
+        personalSchede,
         personalTemplates,
         logs
     ) {
         ActiveProgramResolver.resolve(
             selection = preferences.activePersonalProgram,
-            mesocycles = personalMesocycles,
+            mesocycles = personalSchede,
             templates = personalTemplates,
             logs = logs
         )
     }
+
+    val importableDays = remember(personalSchede) {
+        personalSchede.flatMap { scheda ->
+            val days = scheda.templateDays.ifEmpty { scheda.weeks.firstOrNull()?.days.orEmpty() }
+            days.filter { it.exercises.isNotEmpty() }.map { d ->
+                d.copy(name = if (days.size == 1 && d.name.equals(scheda.name, ignoreCase = true)) scheda.name else "${scheda.name} · ${d.name}")
+            }
+        }
+    }
+
+    fun sessionTitleForSchedaDay(scheda: Mesocycle, weekNum: Int, day: WorkoutDayTemplate): String =
+        if (!scheda.hasWeeks) {
+            val singleDayCount = scheda.weeks.firstOrNull()?.days?.size ?: 1
+            if (singleDayCount <= 1 && day.name.equals(scheda.name, ignoreCase = true)) {
+                scheda.name
+            } else {
+                "${scheda.name} · ${day.name}"
+            }
+        } else {
+            "${scheda.name} · S$weekNum · ${day.name}"
+        }
 
     fun startDraftFromTemplate(ref: ActiveWorkoutRef, title: String, day: WorkoutDayTemplate) {
         val now = Clock.System.now().toEpochMilliseconds()
@@ -249,7 +264,9 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                             scope.launch {
                                 val result = runCatching {
                                     val snap = deps.repository.importBackupJson(rawJson)
-                                    "Importato: ${snap.templates.size} schede, ${snap.mesocycles.size} mesocicli, ${snap.logs.size} sedute, ${snap.measurements.size} misure."
+                                    deps.repository.migrateLegacyPersonalTemplatesToSchede()
+                                    val totalSchede = snap.mesocycles.size + snap.templates.size
+                                    "Importato: $totalSchede schede, ${snap.logs.size} sedute, ${snap.measurements.size} misure."
                                 }
                                 onDone(result)
                             }
@@ -258,39 +275,10 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     )
                 }
 
-                is OverlayRoute.SingleEditor -> {
-                    SingleWorkoutEditorScreen(
+                is OverlayRoute.SchedaWizard -> {
+                    SchedaWizardScreen(
                         existing = route.existing,
-                        catalog = catalog,
-                        effortScale = preferences.effortScale,
-                        onBack = { overlay = OverlayRoute.None },
-                        onSave = { saved ->
-                            val autoActivate = route.existing == null && resolvedActivePersonalProgram == null
-                            scope.launch {
-                                deps.repository.upsertTemplate(saved)
-                                if (autoActivate) {
-                                    deps.settings.setActivePersonalProgram(
-                                        ActiveProgramSelection(ActiveProgramKind.SINGLE, saved.id)
-                                    )
-                                }
-                            }
-                            overlay = OverlayRoute.None
-                            toastMessage = when {
-                                autoActivate -> "Scheda \"${saved.name}\" creata e resa Attiva!"
-                                route.existing == null -> "Nuova Scheda Singola salvata!"
-                                else -> "Scheda aggiornata!"
-                            }
-                        },
-                        onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
-                        onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
-                        onMessage = { toastMessage = it }
-                    )
-                }
-
-                is OverlayRoute.MesoWizard -> {
-                    MesocycleWizardScreen(
-                        existing = route.existing,
-                        singleTemplates = personalTemplates,
+                        importableTemplates = importableDays,
                         catalog = catalog,
                         effortScale = preferences.effortScale,
                         onBack = { overlay = OverlayRoute.None },
@@ -306,9 +294,9 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                             }
                             overlay = OverlayRoute.None
                             toastMessage = when {
-                                autoActivate -> "Mesociclo \"${saved.name}\" creato e reso Attivo!"
-                                route.existing == null -> "Mesociclo \"${saved.name}\" creato!"
-                                else -> "Mesociclo aggiornato!"
+                                autoActivate -> "Scheda \"${saved.name}\" creata e resa Attiva!"
+                                route.existing == null -> "Scheda \"${saved.name}\" creata!"
+                                else -> "Scheda aggiornata!"
                             }
                         },
                         onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
@@ -317,25 +305,36 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     )
                 }
 
-                is OverlayRoute.MesoDayEditor -> {
+                is OverlayRoute.SchedaDayEditor -> {
                     MesocycleSingleWeekDayEditorScreen(
-                        mesocycle = route.meso,
+                        mesocycle = route.scheda,
                         weekNumber = route.weekNumber,
                         day = route.day,
-                        singleTemplates = personalTemplates,
+                        singleTemplates = importableDays,
                         catalog = catalog,
                         effortScale = preferences.effortScale,
                         onBack = { overlay = OverlayRoute.None },
                         onSave = { updatedDay ->
-                            val updatedMeso = route.meso.copy(
-                                weeks = route.meso.weeks.map { wk ->
-                                    if (wk.weekNumber != route.weekNumber) wk
-                                    else wk.copy(days = wk.days.map { d -> if (d.id == updatedDay.id) updatedDay else d })
-                                }
+                            val updatedWeeks = route.scheda.weeks.map { wk ->
+                                if (wk.weekNumber != route.weekNumber) wk
+                                else wk.copy(days = wk.days.map { d -> if (d.id == updatedDay.id) updatedDay else d })
+                            }
+                            val updatedTemplateDays = if (!route.scheda.hasWeeks) {
+                                updatedWeeks.firstOrNull()?.days ?: route.scheda.templateDays
+                            } else {
+                                route.scheda.templateDays
+                            }
+                            val updatedScheda = route.scheda.copy(
+                                weeks = updatedWeeks,
+                                templateDays = updatedTemplateDays
                             )
-                            scope.launch { deps.repository.upsertMesocycle(updatedMeso) }
+                            scope.launch { deps.repository.upsertMesocycle(updatedScheda) }
                             overlay = OverlayRoute.None
-                            toastMessage = "Solo Settimana ${route.weekNumber} aggiornata!"
+                            toastMessage = if (route.scheda.hasWeeks) {
+                                "Solo Settimana ${route.weekNumber} aggiornata!"
+                            } else {
+                                "Seduta aggiornata!"
+                            }
                         },
                         onCreateCustomCatalog = { cat -> scope.launch { deps.repository.upsertCatalogExercise(cat) } },
                         onDeleteCustomCatalog = { id -> scope.launch { deps.repository.deleteCustomExercise(id) } },
@@ -422,8 +421,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                     MainTab.OGGI -> OggiScreen(
                                         profile = profile,
                                         preferences = preferences,
-                                        personalTemplates = personalTemplates,
-                                        personalMesocycles = personalMesocycles,
+                                        personalSchede = personalSchede,
                                         coachMesocycles = coachMesocycles,
                                         coachTemplates = coachTemplates,
                                         resolvedActiveProgram = resolvedActivePersonalProgram,
@@ -433,37 +431,33 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         onSetActiveProgram = { sel ->
                                             scope.launch { deps.settings.setActivePersonalProgram(sel) }
                                             toastMessage = if (sel == null) {
-                                                "Programma attivo disattivato."
+                                                "Scheda attiva disattivata."
                                             } else {
-                                                "Programma attivo aggiornato!"
+                                                "Scheda attiva aggiornata!"
                                             }
                                         },
-                                        onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
-                                        onEditSingle = { overlay = OverlayRoute.SingleEditor(it) },
-                                        onDeleteSingle = { deleteRequest = DeleteRequest.Single(it) },
-                                        onOpenSingle = { tpl ->
-                                            val kind = if (tpl.source == WorkoutSource.COACH) ActiveWorkoutKind.COACH else ActiveWorkoutKind.SINGLE
+                                        onNewScheda = { overlay = OverlayRoute.SchedaWizard(null) },
+                                        onEditScheda = { overlay = OverlayRoute.SchedaWizard(it) },
+                                        onDeleteScheda = { deleteSchedaRequest = it },
+                                        onSelectSchedaWeek = { scheda, weekNum ->
+                                            scope.launch { deps.repository.upsertMesocycle(scheda.copy(selectedWeek = weekNum)) }
+                                        },
+                                        onEditSchedaDay = { scheda, weekNum, day ->
+                                            overlay = OverlayRoute.SchedaDayEditor(scheda, weekNum, day)
+                                        },
+                                        onOpenSchedaDay = { scheda, weekNum, day ->
+                                            val kind = if (scheda.source == WorkoutSource.COACH) ActiveWorkoutKind.COACH else ActiveWorkoutKind.MESOCYCLE
                                             startDraftFromTemplate(
-                                                ref = ActiveWorkoutRef(kind = kind, singleTemplateId = tpl.id),
-                                                title = tpl.name,
-                                                day = tpl
+                                                ref = ActiveWorkoutRef(kind = kind, mesocycleId = scheda.id, weekNumber = weekNum, dayId = day.id),
+                                                title = sessionTitleForSchedaDay(scheda, weekNum, day),
+                                                day = day
                                             )
                                         },
-                                        onNewMesocycle = { overlay = OverlayRoute.MesoWizard(null) },
-                                        onEditMesocycle = { overlay = OverlayRoute.MesoWizard(it) },
-                                        onDeleteMesocycle = { deleteRequest = DeleteRequest.Meso(it) },
-                                        onSelectMesocycleWeek = { meso, weekNum ->
-                                            scope.launch { deps.repository.upsertMesocycle(meso.copy(selectedWeek = weekNum)) }
-                                        },
-                                        onEditMesoDay = { meso, weekNum, day ->
-                                            overlay = OverlayRoute.MesoDayEditor(meso, weekNum, day)
-                                        },
-                                        onOpenMesoDay = { meso, weekNum, day ->
-                                            val kind = if (meso.source == WorkoutSource.COACH) ActiveWorkoutKind.COACH else ActiveWorkoutKind.MESOCYCLE
+                                        onOpenCoachSingle = { tpl ->
                                             startDraftFromTemplate(
-                                                ref = ActiveWorkoutRef(kind = kind, mesocycleId = meso.id, weekNumber = weekNum, dayId = day.id),
-                                                title = "${meso.name} · S$weekNum · ${day.name}",
-                                                day = day
+                                                ref = ActiveWorkoutRef(kind = ActiveWorkoutKind.COACH, singleTemplateId = tpl.id),
+                                                title = tpl.name,
+                                                day = tpl
                                             )
                                         },
                                         onCloneCoachToPersonal = {
@@ -480,31 +474,45 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                     )
                                                 }
                                                 val cloned = Mesocycle(
-                                                    id = "meso_copy_$now",
+                                                    id = "scheda_copy_$now",
                                                     name = "Copia: ${srcMeso.name}",
                                                     source = WorkoutSource.PERSONAL,
                                                     weeks = MesocycleGenerator.generateWeeks(
                                                         durationWeeks = srcMeso.weeks.size.coerceAtLeast(4),
                                                         templateDays = cleanTemplateDays,
-                                                        deloadLastWeek = false,
+                                                        deloadLastWeek = srcMeso.deloadLastWeek,
                                                         source = WorkoutSource.PERSONAL
                                                     ),
                                                     isActive = true,
                                                     createdAtEpochMs = now,
                                                     splitName = srcMeso.splitName,
+                                                    deloadLastWeek = srcMeso.deloadLastWeek,
                                                     templateDays = cleanTemplateDays,
-                                                    selectedWeek = 1
+                                                    selectedWeek = 1,
+                                                    hasWeeks = srcMeso.hasWeeks
                                                 )
                                                 scope.launch { deps.repository.upsertMesocycle(cloned) }
-                                                toastMessage = "Mesociclo Coach duplicato in Personale!"
+                                                toastMessage = "Scheda Coach duplicata in Personale!"
                                             } else if (srcTpl != null) {
-                                                val cloned = srcTpl.copy(
-                                                    id = "single_copy_$now",
-                                                    name = "Copia: ${srcTpl.name}",
+                                                val cleanDay = srcTpl.copy(
                                                     source = WorkoutSource.PERSONAL,
+                                                    dayCode = "A",
                                                     exercises = srcTpl.exercises.map { it.copy(ptTargetLabel = null) }
                                                 )
-                                                scope.launch { deps.repository.upsertTemplate(cloned) }
+                                                val cloned = Mesocycle(
+                                                    id = "scheda_copy_$now",
+                                                    name = "Copia: ${srcTpl.name}",
+                                                    source = WorkoutSource.PERSONAL,
+                                                    weeks = MesocycleGenerator.generateFreeWeek(listOf(cleanDay), WorkoutSource.PERSONAL),
+                                                    isActive = true,
+                                                    createdAtEpochMs = now,
+                                                    splitName = "Libera · 1 giorno",
+                                                    deloadLastWeek = false,
+                                                    templateDays = listOf(cleanDay),
+                                                    selectedWeek = 1,
+                                                    hasWeeks = false
+                                                )
+                                                scope.launch { deps.repository.upsertMesocycle(cloned) }
                                                 toastMessage = "Scheda Coach duplicata in Personale!"
                                             }
                                         }
@@ -515,8 +523,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         preferences = preferences,
                                         draft = visibleDraft,
                                         resolvedActiveProgram = resolvedActivePersonalProgram,
-                                        personalTemplates = personalTemplates,
-                                        personalMesocycles = personalMesocycles,
+                                        personalSchede = personalSchede,
                                         catalog = catalog,
                                         logs = logs,
                                         onDraftChange = { updated -> scope.launch { deps.settings.saveActiveSessionDraft(updated) } },
@@ -531,17 +538,22 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                         if (tpl != null) deps.repository.upsertTemplate(tpl.copy(exercises = updatedExercises))
                                                     }
                                                     ActiveWorkoutKind.MESOCYCLE -> {
-                                                        val meso = personalMesocycles.firstOrNull { it.id == d.ref.mesocycleId }
-                                                        if (meso != null) {
-                                                            val nextMeso = meso.copy(
-                                                                weeks = meso.weeks.map { wk ->
-                                                                    if (wk.weekNumber != d.ref.weekNumber) wk
-                                                                    else wk.copy(days = wk.days.map { day ->
-                                                                        if (day.id == d.ref.dayId) day.copy(exercises = updatedExercises) else day
-                                                                    })
-                                                                }
+                                                        val scheda = personalSchede.firstOrNull { it.id == d.ref.mesocycleId }
+                                                        if (scheda != null) {
+                                                            val nextWeeks = scheda.weeks.map { wk ->
+                                                                if (wk.weekNumber != d.ref.weekNumber) wk
+                                                                else wk.copy(days = wk.days.map { day ->
+                                                                    if (day.id == d.ref.dayId) day.copy(exercises = updatedExercises) else day
+                                                                })
+                                                            }
+                                                            val nextTemplateDays = if (!scheda.hasWeeks) {
+                                                                nextWeeks.firstOrNull()?.days ?: scheda.templateDays
+                                                            } else {
+                                                                scheda.templateDays
+                                                            }
+                                                            deps.repository.upsertMesocycle(
+                                                                scheda.copy(weeks = nextWeeks, templateDays = nextTemplateDays)
                                                             )
-                                                            deps.repository.upsertMesocycle(nextMeso)
                                                         }
                                                     }
                                                     ActiveWorkoutKind.COACH -> Unit
@@ -583,20 +595,19 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                 day = tpl
                                             )
                                         },
-                                        onStartFromActiveMesoDay = { meso, weekNum, day ->
+                                        onStartFromActiveMesoDay = { scheda, weekNum, day ->
                                             startDraftFromTemplate(
                                                 ref = ActiveWorkoutRef(
                                                     kind = ActiveWorkoutKind.MESOCYCLE,
-                                                    mesocycleId = meso.id,
+                                                    mesocycleId = scheda.id,
                                                     weekNumber = weekNum,
                                                     dayId = day.id
                                                 ),
-                                                title = "${meso.name} · S$weekNum · ${day.name}",
+                                                title = sessionTitleForSchedaDay(scheda, weekNum, day),
                                                 day = day
                                             )
                                         },
-                                        onNewSingle = { overlay = OverlayRoute.SingleEditor(null) },
-                                        onNewMesocycle = { overlay = OverlayRoute.MesoWizard(null) },
+                                        onNewScheda = { overlay = OverlayRoute.SchedaWizard(null) },
                                         onGoToOggi = { currentTab = MainTab.OGGI },
                                         onSetChecked = { restSec, exerciseName, isSupersetStep ->
                                             restTimerController.triggerLightHaptic(preferences.timerVibrationEnabled)
@@ -739,76 +750,41 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
             }
 
             // History-safe delete dialog
-            deleteRequest?.let { req ->
-                val (label, title) = when (req) {
-                    is DeleteRequest.Single -> "la scheda" to req.template.name
-                    is DeleteRequest.Meso -> "il mesociclo" to req.meso.name
-                }
+            deleteSchedaRequest?.let { scheda ->
                 HistorySafeDeleteDialog(
-                    kindLabel = label,
-                    title = title,
-                    onDismiss = { deleteRequest = null },
+                    kindLabel = "la scheda",
+                    title = scheda.name,
+                    onDismiss = { deleteSchedaRequest = null },
                     onDeleteKeepLogs = {
                         scope.launch {
-                            when (req) {
-                                is DeleteRequest.Single -> {
-                                    deps.repository.deleteTemplate(req.template.id)
-                                    if (activeDraft?.ref?.singleTemplateId == req.template.id) {
-                                        deps.settings.saveActiveSessionDraft(null)
-                                    }
-                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.SINGLE &&
-                                        preferences.activePersonalProgram?.id == req.template.id
-                                    ) {
-                                        deps.settings.setActivePersonalProgram(null)
-                                    }
-                                }
-                                is DeleteRequest.Meso -> {
-                                    deps.repository.deleteMesocycle(req.meso.id)
-                                    if (activeDraft?.ref?.mesocycleId == req.meso.id) {
-                                        deps.settings.saveActiveSessionDraft(null)
-                                    }
-                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
-                                        preferences.activePersonalProgram?.id == req.meso.id
-                                    ) {
-                                        deps.settings.setActivePersonalProgram(null)
-                                    }
-                                }
+                            deps.repository.deleteMesocycle(scheda.id)
+                            if (activeDraft?.ref?.mesocycleId == scheda.id) {
+                                deps.settings.saveActiveSessionDraft(null)
+                            }
+                            if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
+                                preferences.activePersonalProgram?.id == scheda.id
+                            ) {
+                                deps.settings.setActivePersonalProgram(null)
                             }
                         }
-                        deleteRequest = null
-                        toastMessage = "Eliminato (storico e 1RM al sicuro)."
+                        deleteSchedaRequest = null
+                        toastMessage = "Eliminata (storico e 1RM al sicuro)."
                     },
                     onDeleteWithLogs = {
                         scope.launch {
-                            when (req) {
-                                is DeleteRequest.Single -> {
-                                    deps.repository.deleteTemplate(req.template.id)
-                                    logs.filter { it.workoutDayId == req.template.id }.forEach { deps.repository.deleteLog(it.id) }
-                                    if (activeDraft?.ref?.singleTemplateId == req.template.id) {
-                                        deps.settings.saveActiveSessionDraft(null)
-                                    }
-                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.SINGLE &&
-                                        preferences.activePersonalProgram?.id == req.template.id
-                                    ) {
-                                        deps.settings.setActivePersonalProgram(null)
-                                    }
-                                }
-                                is DeleteRequest.Meso -> {
-                                    deps.repository.deleteMesocycle(req.meso.id)
-                                    logs.filter { it.mesocycleId == req.meso.id }.forEach { deps.repository.deleteLog(it.id) }
-                                    if (activeDraft?.ref?.mesocycleId == req.meso.id) {
-                                        deps.settings.saveActiveSessionDraft(null)
-                                    }
-                                    if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
-                                        preferences.activePersonalProgram?.id == req.meso.id
-                                    ) {
-                                        deps.settings.setActivePersonalProgram(null)
-                                    }
-                                }
+                            deps.repository.deleteMesocycle(scheda.id)
+                            logs.filter { it.mesocycleId == scheda.id }.forEach { deps.repository.deleteLog(it.id) }
+                            if (activeDraft?.ref?.mesocycleId == scheda.id) {
+                                deps.settings.saveActiveSessionDraft(null)
+                            }
+                            if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
+                                preferences.activePersonalProgram?.id == scheda.id
+                            ) {
+                                deps.settings.setActivePersonalProgram(null)
                             }
                         }
-                        deleteRequest = null
-                        toastMessage = "Eliminato definitivamente."
+                        deleteSchedaRequest = null
+                        toastMessage = "Eliminata definitivamente."
                     }
                 )
             }
