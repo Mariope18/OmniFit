@@ -287,11 +287,8 @@ private fun PersonalOggiContent(
         is ResolvedActiveProgram.ActiveMesocycle -> {
             ActiveSchedaHeroCard(
                 active = resolvedActiveProgram,
-                onDeactivate = { onSetActiveProgram(null) },
                 onSelectWeek = { wk -> onSelectSchedaWeek(resolvedActiveProgram.mesocycle, wk) },
                 onViewScheda = { onViewScheda(resolvedActiveProgram.mesocycle) },
-                onEditScheda = { onEditScheda(resolvedActiveProgram.mesocycle) },
-                onEditDay = { wk, d -> onEditSchedaDay(resolvedActiveProgram.mesocycle, wk, d) },
                 onOpenDay = { wk, d -> onOpenSchedaDay(resolvedActiveProgram.mesocycle, wk, d) }
             )
         }
@@ -532,11 +529,8 @@ private fun PersonalOggiContent(
 @Composable
 private fun ActiveSchedaHeroCard(
     active: ResolvedActiveProgram.ActiveMesocycle,
-    onDeactivate: () -> Unit,
     onSelectWeek: (Int) -> Unit,
     onViewScheda: () -> Unit,
-    onEditScheda: () -> Unit,
-    onEditDay: (Int, WorkoutDayTemplate) -> Unit,
     onOpenDay: (Int, WorkoutDayTemplate) -> Unit
 ) {
     val t = LocalOmniFitTokens.current
@@ -544,6 +538,13 @@ private fun ActiveSchedaHeroCard(
     val currentWeek = active.currentWeek
     val days = currentWeek?.days.orEmpty()
     val dayWord = if (days.size == 1) "giorno" else "giorni"
+    val suggestedDayId = active.nextSuggestedDay?.id ?: days.firstOrNull()?.id
+    var selectedDayId by remember(scheda.id, currentWeek?.weekNumber, suggestedDayId) {
+        mutableStateOf(suggestedDayId)
+    }
+    val selectedDay = days.firstOrNull { it.id == selectedDayId }
+        ?: active.nextSuggestedDay
+        ?: days.firstOrNull()
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -553,57 +554,69 @@ private fun ActiveSchedaHeroCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // Row 1: Compact header + single "Vedi" button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = t.accentSoft,
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
+                Column(
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = t.accentSoft,
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
+                        ) {
+                            Text(
+                                text = "★ ATTIVA",
+                                color = t.accentSoftFg,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = if (scheda.hasWeeks) {
+                                "S${currentWeek?.weekNumber ?: 1}/${scheda.weeks.size}" +
+                                    if (currentWeek?.isDeload == true) " · Scarico" else " · ${days.size} gg/sett"
+                            } else {
+                                "Libera · ${days.size} $dayWord"
+                            },
+                            color = t.muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        text = "★ SCHEDA ATTIVA",
-                        color = t.accentSoftFg,
-                        fontSize = 10.sp,
+                        text = scheda.name,
+                        color = t.text,
+                        fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.7.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OmniFitPillButton(text = "Modifica", onClick = onEditScheda, primary = false)
-                    OmniFitPillButton(text = "Disattiva", onClick = onDeactivate, primary = false)
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(scheda.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    text = if (scheda.hasWeeks) {
-                        "${scheda.weeks.size} sett · ${days.size} $dayWord/sett" +
-                            if (scheda.deloadLastWeek) " · Scarico finale" else ""
-                    } else {
-                        "Scheda libera · ${days.size} $dayWord"
-                    },
-                    color = t.muted,
-                    fontSize = 12.sp
+                OmniFitPillButton(
+                    text = "Vedi",
+                    onClick = onViewScheda,
+                    primary = false,
+                    soft = true
                 )
             }
 
-            OmniFitPillButton(
-                text = "Vedi scheda completa",
-                onClick = onViewScheda,
-                primary = false,
-                soft = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (scheda.hasWeeks && scheda.weeks.isNotEmpty()) {
+            // Row 2: Slim week selector chips (only when multi-week)
+            if (scheda.hasWeeks && scheda.weeks.size > 1) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -611,88 +624,74 @@ private fun ActiveSchedaHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     scheda.weeks.forEach { wk ->
-                        val selected = wk.weekNumber == currentWeek?.weekNumber
-                        OmniFitPillButton(
-                            text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
-                            onClick = { onSelectWeek(wk.weekNumber) },
-                            primary = selected
-                        )
+                        val isSelectedWeek = wk.weekNumber == currentWeek?.weekNumber
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(t.buttonRadius))
+                                .clickable { onSelectWeek(wk.weekNumber) },
+                            shape = RoundedCornerShape(t.buttonRadius),
+                            color = if (isSelectedWeek) t.accent else t.surface2,
+                            border = if (isSelectedWeek) null else BorderStroke(1.dp, t.border)
+                        ) {
+                            Text(
+                                text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
+                                color = if (isSelectedWeek) t.accentFg else t.muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            currentWeek?.days?.forEach { day ->
-                val totalSets = day.exercises.sumOf { it.setsCount }
-                val isSuggested = days.size > 1 && day.id == active.nextSuggestedDay?.id
-                Surface(
-                    shape = RoundedCornerShape(t.inputRadius),
-                    color = t.surface2,
-                    border = if (isSuggested) BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)) else null,
-                    modifier = Modifier.fillMaxWidth()
+            // Row 3: Slim day selector chips (only when >1 day)
+            if (days.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                    days.forEach { day ->
+                        val isSelected = day.id == selectedDay?.id
+                        val isSuggested = day.id == suggestedDayId
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(t.buttonRadius))
+                                .clickable { selectedDayId = day.id },
+                            shape = RoundedCornerShape(t.buttonRadius),
+                            color = if (isSelected) t.accentSoft else t.surface2,
+                            border = BorderStroke(1.dp, if (isSelected) t.accent else t.border)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = day.name,
-                                    color = t.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (isSuggested) {
-                                    Surface(color = t.accentSoft, shape = RoundedCornerShape(999.dp)) {
-                                        Text(
-                                            text = "Prossima",
-                                            color = t.accentSoftFg,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
                             Text(
-                                text = buildString {
-                                    append("${day.exercises.size} es. · $totalSets serie")
-                                    if (scheda.hasWeeks) {
-                                        append(if (currentWeek.isDeload) " · Scarico" else " · Progressione")
-                                    } else if (day.warmupNote.isNotBlank()) {
-                                        append(" · ${day.warmupNote}")
-                                    }
-                                },
-                                color = t.muted,
-                                fontSize = 11.sp,
+                                text = (if (isSuggested) "• " else "") + day.name,
+                                color = if (isSelected) t.accentSoftFg else t.muted,
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OmniFitPillButton(
-                                text = "Mod.",
-                                onClick = { onEditDay(currentWeek.weekNumber, day) },
-                                primary = false
-                            )
-                            OmniFitPillButton(
-                                text = "Inizia",
-                                onClick = { onOpenDay(currentWeek.weekNumber, day) },
-                                primary = true
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                             )
                         }
                     }
                 }
+            }
+
+            // Row 4: Single primary launch button
+            if (currentWeek != null && selectedDay != null) {
+                val selSets = selectedDay.exercises.sumOf { it.setsCount }
+                OmniFitPillButton(
+                    text = "▶ Inizia ${selectedDay.name} (${selectedDay.exercises.size} es. · $selSets serie)",
+                    onClick = { onOpenDay(currentWeek.weekNumber, selectedDay) },
+                    primary = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                Text(
+                    text = "Nessuna giornata configurata.",
+                    color = t.muted,
+                    fontSize = 12.sp
+                )
             }
         }
     }
