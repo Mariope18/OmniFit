@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -565,8 +567,7 @@ fun SedutaScreen(
                                 val dispEffort = EffortScaleConverter.toDisplayValue(effectiveTargetRir, preferences.effortScale)
                                 val formattedEffort = EffortScaleConverter.formatEffortNumber(dispEffort)
                                 SedutaPrescriptionPill(
-                                    text = "${preferences.effortScale.name} $formattedEffort",
-                                    subtleAccentBorder = true
+                                    text = "${preferences.effortScale.name} $formattedEffort"
                                 )
 
                                 if (ex.restSec > 0) {
@@ -593,29 +594,37 @@ fun SedutaScreen(
                             // Note Level 2: Fixed technical note (read-only during the session; edit it from Modifica Scheda)
                             if (ex.fixedNote.isNotBlank()) {
                                 Surface(
-                                    color = t.accentSoft.copy(alpha = 0.45f),
+                                    color = t.surface2,
                                     shape = RoundedCornerShape(t.inputRadius),
-                                    border = BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)),
+                                    border = BorderStroke(1.dp, t.border),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = if (isPt) "NOTA FISSA COACH" else "NOTA FISSA",
-                                            color = t.accent,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            letterSpacing = 0.6.sp
+                                    Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .fillMaxHeight()
+                                                .background(t.accent.copy(alpha = 0.75f))
                                         )
-                                        Text(
-                                            text = ex.fixedNote.trim(),
-                                            color = t.text,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            lineHeight = 18.sp
-                                        )
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isPt) "NOTA FISSA COACH" else "NOTA FISSA",
+                                                color = t.muted,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.6.sp
+                                            )
+                                            Text(
+                                                text = ex.fixedNote.trim(),
+                                                color = t.text,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                lineHeight = 18.sp
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1469,20 +1478,15 @@ private fun DiarySummaryLine(
 @Composable
 private fun SedutaPrescriptionPill(
     text: String,
-    primaryAccent: Boolean = false,
-    subtleAccentBorder: Boolean = false
+    primaryAccent: Boolean = false
 ) {
     val t = LocalOmniFitTokens.current
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = if (primaryAccent) t.accentSoft else t.surface2,
         border = BorderStroke(
-            width = if (primaryAccent || subtleAccentBorder) 1.5.dp else 1.dp,
-            color = when {
-                primaryAccent -> t.accent.copy(alpha = 0.7f)
-                subtleAccentBorder -> t.accent.copy(alpha = 0.55f)
-                else -> t.border
-            }
+            width = if (primaryAccent) 1.5.dp else 1.dp,
+            color = if (primaryAccent) t.accent.copy(alpha = 0.7f) else t.border
         )
     ) {
         Text(
