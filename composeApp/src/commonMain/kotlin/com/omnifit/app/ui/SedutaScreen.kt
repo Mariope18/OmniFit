@@ -71,6 +71,7 @@ import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.OneRmCalculator
 import com.omnifit.shared.domain.ResolvedActiveProgram
 import com.omnifit.shared.domain.SessionStopwatch
+import com.omnifit.shared.domain.SessionStructureComparator
 import com.omnifit.shared.model.ActiveExerciseDraft
 import com.omnifit.shared.model.ActiveSessionDraft
 import com.omnifit.shared.model.ActiveSetDraft
@@ -318,8 +319,22 @@ fun SedutaScreen(
     var structureDismissed by remember { mutableStateOf(false) }
 
     val expandedDiaries = remember { mutableStateMapOf<String, Boolean>() }
-    val diaryAllScope = remember { mutableStateMapOf<String, Boolean>() }
     val todayNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
+
+    val baseExercises = remember(draft.ref, personalSchede) {
+        SessionStructureComparator.resolveBaseExercises(draft.ref, personalSchede)
+    }
+    val hasStructureDiff = remember(draft.exercises, baseExercises, draft.structureModified) {
+        SessionStructureComparator.hasStructuralChanges(draft, baseExercises)
+    }
+    LaunchedEffect(hasStructureDiff) {
+        if (!hasStructureDiff) {
+            structureDismissed = false
+            if (draft.structureModified) {
+                onDraftChange(draft.copy(structureModified = false))
+            }
+        }
+    }
 
     // Inline isometric hold timer state
     var holdExId by remember { mutableStateOf<String?>(null) }
@@ -424,13 +439,13 @@ fun SedutaScreen(
             val nextSuperset = exIdx < draft.exercises.lastIndex && ex.supersetWithNext
             val inSuperset = prevSuperset || nextSuperset
 
-            val useAllScope = diaryAllScope[ex.id] ?: (draft.ref.mesocycleId == null)
-            val diaryRows = remember(ex.catalogId, ex.name, logs, useAllScope, draft.ref.mesocycleId) {
+            val diaryRows = remember(ex.catalogId, ex.name, logs, draft.ref.mesocycleId, draft.ref.singleTemplateId) {
                 ExerciseHistoryResolver.diaryForExercise(
                     catalogId = ex.catalogId,
                     name = ex.name,
                     logs = logs,
-                    mesocycleIdFilter = if (useAllScope) null else draft.ref.mesocycleId
+                    mesocycleIdFilter = draft.ref.mesocycleId,
+                    workoutDayIdFilter = if (draft.ref.mesocycleId == null) draft.ref.singleTemplateId else null
                 )
             }
             val isDiaryOpen = preferences.diaryAlwaysOpen || (expandedDiaries[ex.id] ?: false)
@@ -566,7 +581,7 @@ fun SedutaScreen(
                                 )
                             }
 
-                            // Inline Chronological Diary
+                            // Inline Chronological Diary (strictly scoped to current Scheda)
                             if (diaryRows.isNotEmpty()) {
                                 val firstRow = diaryRows.first()
                                 val lastRow = diaryRows.last()
@@ -589,7 +604,7 @@ fun SedutaScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Diario", color = t.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Diario scheda", color = t.muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                             Text(
                                                 text = if (isDiaryOpen) "Comprimi" else "Vedi tutte (${diaryRows.size})",
                                                 color = t.accent,
@@ -627,20 +642,6 @@ fun SedutaScreen(
                                                 Text("\"${lastRow.todayNote}\"", color = t.accent, fontSize = 11.sp, fontStyle = FontStyle.Italic)
                                             }
                                         } else {
-                                            if (draft.ref.mesocycleId != null) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                    DiaryScopeChip(
-                                                        label = "Questo mesociclo",
-                                                        selected = !useAllScope,
-                                                        onClick = { diaryAllScope[ex.id] = false }
-                                                    )
-                                                    DiaryScopeChip(
-                                                        label = "Tutto",
-                                                        selected = useAllScope,
-                                                        onClick = { diaryAllScope[ex.id] = true }
-                                                    )
-                                                }
-                                            }
                                             diaryRows.forEachIndexed { idx, row ->
                                                 val isLatest = idx == diaryRows.lastIndex
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -917,9 +918,10 @@ fun SedutaScreen(
                                         val last = exDraft.sets.lastOrNull()
                                         val newSet = ActiveSetDraft(
                                             setNumber = exDraft.sets.size + 1,
+                                            rir = last?.rir ?: ex.rirTarget ?: last?.prevRir ?: 2.0,
                                             prevWeightKg = last?.weightKg ?: last?.prevWeightKg,
                                             prevReps = last?.reps ?: last?.prevReps,
-                                            prevRir = last?.rir ?: last?.prevRir
+                                            prevRir = last?.prevRir ?: ex.rirTarget
                                         )
                                         val nextList = draft.exercises.mapIndexed { i, item ->
                                             if (i == exIdx) item.copy(sets = item.sets + newSet) else item
@@ -1004,7 +1006,7 @@ fun SedutaScreen(
             )
         }
 
-        if (!isPt && draft.structureModified && !structureDismissed) {
+        if (!isPt && hasStructureDiff && !structureDismissed) {
             OmniFitCard {
                 Text("Hai modificato la struttura della scheda", color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Row(
@@ -1147,54 +1149,93 @@ fun SedutaScreen(
 
     // Add exercise live dialog
     if (showAddLiveDialog) {
+        var liveSearch by remember { mutableStateOf("") }
+        val filteredLiveCatalog = catalog.filter { cat ->
+            val q = liveSearch.trim().lowercase()
+            q.isEmpty() || cat.name.lowercase().contains(q)
+        }
         AlertDialog(
             onDismissRequest = { showAddLiveDialog = false },
             containerColor = t.surface,
             title = { Text("Aggiungi esercizio al volo", color = t.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    catalog.forEach { cat ->
-                        Surface(
-                            shape = RoundedCornerShape(t.inputRadius),
-                            color = t.surface2,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val now = Clock.System.now().toEpochMilliseconds()
-                                    val pe = programExerciseFromCatalog(cat, now)
-                                    val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
-                                    val newDraftEx = ActiveExerciseDraft(
-                                        programExercise = pe,
-                                        sets = hints.mapIndexed { idx, h ->
-                                            ActiveSetDraft(
-                                                setNumber = idx + 1,
-                                                prevWeightKg = h.weightKg,
-                                                prevReps = h.reps,
-                                                prevRir = h.rir
-                                            )
-                                        }
-                                    )
-                                    onDraftChange(draft.copy(exercises = draft.exercises + newDraftEx, structureModified = true))
-                                    structureDismissed = false
-                                    showAddLiveDialog = false
-                                    onMessage("${cat.name} aggiunto!")
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = liveSearch,
+                        onValueChange = { liveSearch = it },
+                        placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(t.inputRadius),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = t.accent,
+                            unfocusedBorderColor = t.border,
+                            focusedTextColor = t.text,
+                            unfocusedTextColor = t.text,
+                            focusedContainerColor = t.surface2,
+                            unfocusedContainerColor = t.surface2
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 300.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        filteredLiveCatalog.forEach { cat ->
+                            val alreadyIn = draft.exercises.any {
+                                it.programExercise.catalogId == cat.id ||
+                                    it.programExercise.name.equals(cat.name, ignoreCase = true)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(t.inputRadius),
+                                color = t.surface2,
+                                border = if (alreadyIn) BorderStroke(1.dp, t.ok.copy(alpha = 0.55f)) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val now = Clock.System.now().toEpochMilliseconds()
+                                        val pe = programExerciseFromCatalog(cat, now)
+                                        val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
+                                        val newDraftEx = ActiveExerciseDraft(
+                                            programExercise = pe,
+                                            sets = hints.mapIndexed { idx, h ->
+                                                ActiveSetDraft(
+                                                    setNumber = idx + 1,
+                                                    rir = pe.rirTarget ?: h.rir ?: 2.0,
+                                                    prevWeightKg = h.weightKg,
+                                                    prevReps = h.reps,
+                                                    prevRir = h.rir ?: pe.rirTarget
+                                                )
+                                            }
+                                        )
+                                        onDraftChange(draft.copy(exercises = draft.exercises + newDraftEx, structureModified = true))
+                                        structureDismissed = false
+                                        showAddLiveDialog = false
+                                        onMessage("✓ ${cat.name} aggiunto!")
+                                    }
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(cat.name, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                    Text("${cat.muscleGroup.label} · ${cat.equipment.label}", color = t.muted, fontSize = 11.sp)
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(cat.name, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
+                                                if (alreadyIn) " · ✓ Nella seduta" else "",
+                                            color = if (alreadyIn) t.ok else t.muted,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = if (alreadyIn) "+1" else "+ Aggiungi",
+                                        color = t.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                                Text("+ Aggiungi", color = t.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1389,26 +1430,6 @@ private fun ValueCell(
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-private fun DiaryScopeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val t = LocalOmniFitTokens.current
-    Surface(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(999.dp),
-        color = if (selected) t.accent else t.surface
-    ) {
-        Text(
-            text = label,
-            color = if (selected) t.accentFg else t.muted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
     }
 }
 

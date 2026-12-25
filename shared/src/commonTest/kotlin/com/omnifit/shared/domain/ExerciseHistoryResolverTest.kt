@@ -97,10 +97,23 @@ class ExerciseHistoryResolverTest {
         assertNull(freshHints[0].rir)
 
         // First time ever with Keep pasted weight hint -> only weight hint populated
-        val withHint = ProgramExercise(id = "h", catalogId = "squat_bilanciere", name = "Squat bilanciere", setsCount = 2, previousWeightHintKg = 60.0)
+        val withHint = ProgramExercise(id = "h", catalogId = "squat_bilanciere", name = "Squat bilanciere", setsCount = 2, previousWeightHintKg = 60.0, rirTarget = 2.0)
         val hintOnly = ExerciseHistoryResolver.previousPlaceholdersForExercise(withHint, emptyList())
         assertEquals(60.0, hintOnly[0].weightKg)
         assertNull(hintOnly[0].reps)
+        assertEquals(2.0, hintOnly[0].rir)
+    }
+
+    @Test
+    fun filtersDiaryByWorkoutDayIdWhenRequested() {
+        val dayOnly = ExerciseHistoryResolver.diaryForExercise(
+            catalogId = "panca_manubri",
+            name = "Panca piana manubri",
+            logs = listOf(log2, log1),
+            workoutDayIdFilter = "d1"
+        )
+        assertEquals(1, dayOnly.size)
+        assertEquals("l1", dayOnly[0].logId)
     }
 
     @Test

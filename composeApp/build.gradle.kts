@@ -51,8 +51,8 @@ android {
         applicationId = "com.omnifit.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 8
-        versionName = "0.4.4-test"
+        versionCode = 9
+        versionName = "0.4.5-test"
     }
 
     signingConfigs {

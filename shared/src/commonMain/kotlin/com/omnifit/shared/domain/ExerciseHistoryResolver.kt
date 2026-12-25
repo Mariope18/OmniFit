@@ -41,12 +41,16 @@ object ExerciseHistoryResolver {
         catalogId: String?,
         name: String,
         logs: List<WorkoutSessionLog>,
-        mesocycleIdFilter: String? = null
+        mesocycleIdFilter: String? = null,
+        workoutDayIdFilter: String? = null
     ): List<ExerciseDiaryRow> {
         val targetKey = canonicalKey(catalogId, name)
         return logs
             .asSequence()
-            .filter { mesocycleIdFilter == null || it.mesocycleId == mesocycleIdFilter }
+            .filter {
+                (mesocycleIdFilter == null || it.mesocycleId == mesocycleIdFilter) &&
+                    (workoutDayIdFilter == null || it.workoutDayId == workoutDayIdFilter)
+            }
             .sortedBy { it.completedAtEpochMs }
             .mapNotNull { log ->
                 val matched = log.exercises.firstOrNull { ex ->
@@ -115,7 +119,7 @@ object ExerciseHistoryResolver {
                 PreviousSetHint(
                     weightKg = if (exercise.isBodyweight) null else exercise.previousWeightHintKg,
                     reps = null,
-                    rir = null
+                    rir = exercise.rirTarget
                 )
             }
         }
@@ -134,7 +138,7 @@ object ExerciseHistoryResolver {
             PreviousSetHint(
                 weightKg = if (exercise.isBodyweight || loggedEx.isBodyweight) null else set.weightKg,
                 reps = repOrSec,
-                rir = set.rir
+                rir = set.rir ?: exercise.rirTarget
             )
         }
     }

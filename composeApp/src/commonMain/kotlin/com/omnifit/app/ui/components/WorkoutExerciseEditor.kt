@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +38,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +116,7 @@ fun WorkoutExerciseEditor(
     var catSearch by remember { mutableStateOf("") }
     var catFilter by remember { mutableStateOf("Tutti") }
     var showCustomForm by remember { mutableStateOf(false) }
+    var lastAddedName by remember { mutableStateOf<String?>(null) }
 
     var cxName by remember { mutableStateOf("") }
     var cxMuscle by remember { mutableStateOf(MuscleGroup.SPINTA) }
@@ -395,6 +398,7 @@ fun WorkoutExerciseEditor(
                     onClick = {
                         showCatalog = !showCatalog
                         showImport = false
+                        lastAddedName = null
                     },
                     primary = showCatalog,
                     soft = !showCatalog
@@ -410,15 +414,16 @@ fun WorkoutExerciseEditor(
                     )
                 }
                 if (copyFromDayA != null && copyFromDayA.exercises.isNotEmpty()) {
+                    val copySourceLabel = copyFromDayA.name.trim().ifBlank { "Giorno 1" }
                     OmniFitPillButton(
-                        text = "+ Copia da Seduta A",
+                        text = "+ Copia da $copySourceLabel",
                         onClick = {
                             val now = Clock.System.now().toEpochMilliseconds()
                             val copied = copyFromDayA.exercises.mapIndexed { i, ex ->
                                 ex.copy(id = "copya_${now}_$i")
                             }
                             onExercisesChange(normalizeSupersetTail(exercises + copied))
-                            onMessage("Esercizi copiati da Seduta A!")
+                            onMessage("Esercizi copiati da $copySourceLabel!")
                         },
                         primary = false
                     )
@@ -441,6 +446,7 @@ fun WorkoutExerciseEditor(
                             showCustomForm = false
                         } else {
                             showCatalog = false
+                            lastAddedName = null
                         }
                     },
                     properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -489,6 +495,7 @@ fun WorkoutExerciseEditor(
                                         onClick = {
                                             showCustomForm = false
                                             showCatalog = false
+                                            lastAddedName = null
                                         },
                                         modifier = Modifier.size(34.dp)
                                     ) {
@@ -592,6 +599,7 @@ fun WorkoutExerciseEditor(
                                             onCreateCustomCatalog(newCat)
                                             val newEx = programExerciseFromCatalog(newCat, now)
                                             onExercisesChange(normalizeSupersetTail(exercises + newEx))
+                                            lastAddedName = clean
                                             cxName = ""
                                             showCustomForm = false
                                             onMessage("$clean creato e aggiunto!")
@@ -625,6 +633,24 @@ fun WorkoutExerciseEditor(
                                     }
                                 }
 
+                                // Immediate visual confirmation inside Dialog (above the list)
+                                lastAddedName?.let { added ->
+                                    Surface(
+                                        color = t.okBg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, t.ok.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "✓ Aggiunto alla seduta: $added",
+                                            color = t.ok,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                                        )
+                                    }
+                                }
+
                                 LazyColumn(
                                     modifier = Modifier
                                         .weight(1f)
@@ -632,10 +658,18 @@ fun WorkoutExerciseEditor(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     items(filteredCatalog, key = { it.id }) { cat ->
+                                        val countInSession = exercises.count {
+                                            it.catalogId == cat.id || it.name.equals(cat.name, ignoreCase = true)
+                                        }
+                                        val isAdded = countInSession > 0
+
                                         Surface(
                                             shape = RoundedCornerShape(t.inputRadius),
                                             color = t.surface2,
-                                            border = BorderStroke(1.dp, t.border),
+                                            border = BorderStroke(
+                                                width = 1.dp,
+                                                color = if (isAdded) t.ok.copy(alpha = 0.65f) else t.border
+                                            ),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Row(
@@ -643,13 +677,33 @@ fun WorkoutExerciseEditor(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = cat.name + if (cat.isCustom) " · tuo" else "",
-                                                        color = t.text,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
+                                                Column(
+                                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = cat.name + if (cat.isCustom) " · tuo" else "",
+                                                            color = t.text,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        if (isAdded) {
+                                                            Surface(color = t.okBg, shape = RoundedCornerShape(999.dp)) {
+                                                                Text(
+                                                                    text = if (countInSession == 1) "✓ Aggiunto" else "✓ ×$countInSession",
+                                                                    color = t.ok,
+                                                                    fontSize = 10.sp,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                     Text(
                                                         text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
                                                             (if (cat.isUnilateral) " · Uni" else "") +
@@ -674,20 +728,44 @@ fun WorkoutExerciseEditor(
                                                         }
                                                     }
                                                     OmniFitPillButton(
-                                                        text = "+",
+                                                        text = if (isAdded) "+1" else "+",
                                                         onClick = {
                                                             val now = Clock.System.now().toEpochMilliseconds()
                                                             onExercisesChange(
                                                                 normalizeSupersetTail(exercises + programExerciseFromCatalog(cat, now))
                                                             )
-                                                            onMessage("+ ${cat.name}")
+                                                            lastAddedName = cat.name
                                                         },
-                                                        primary = true
+                                                        primary = !isAdded,
+                                                        soft = isAdded
                                                     )
                                                 }
                                             }
                                         }
                                     }
+                                }
+
+                                HorizontalDivider(color = t.border, thickness = 1.dp)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Nella seduta: ${exercises.size} ${if (exercises.size == 1) "esercizio" else "esercizi"}",
+                                        color = t.muted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    OmniFitPillButton(
+                                        text = "Fatto",
+                                        onClick = {
+                                            showCatalog = false
+                                            lastAddedName = null
+                                        },
+                                        primary = true
+                                    )
                                 }
                             }
                         }
@@ -784,199 +862,230 @@ fun WorkoutExerciseEditor(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     exercises.forEachIndexed { idx, ex ->
-                        val prevLinked = idx > 0 && exercises[idx - 1].supersetWithNext
-                        val linked = prevLinked || ex.supersetWithNext
+                        androidx.compose.runtime.key(ex.id) {
+                            val prevLinked = idx > 0 && exercises[idx - 1].supersetWithNext
+                            val linked = prevLinked || ex.supersetWithNext
 
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (prevLinked) {
-                                Text(
-                                    text = "↳ Superset con il precedente",
-                                    color = t.accent,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(start = 10.dp)
+                            var setsText by remember(ex.id) { mutableStateOf(ex.setsCount.toString()) }
+                            LaunchedEffect(ex.setsCount) {
+                                if (setsText.isNotBlank() && setsText.toIntOrNull() != ex.setsCount) {
+                                    setsText = ex.setsCount.toString()
+                                }
+                            }
+
+                            var restText by remember(ex.id) { mutableStateOf(ex.restSec.toString()) }
+                            LaunchedEffect(ex.restSec) {
+                                if (restText.isNotBlank() && restText.toIntOrNull() != ex.restSec) {
+                                    restText = ex.restSec.toString()
+                                }
+                            }
+
+                            var effortText by remember(ex.id, effortScale) {
+                                mutableStateOf(
+                                    ex.rirTarget?.let {
+                                        EffortScaleConverter.formatEffortNumber(EffortScaleConverter.toDisplayValue(it, effortScale))
+                                    }.orEmpty()
                                 )
                             }
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                if (linked) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(3.dp)
-                                            .heightIn(min = 120.dp)
-                                            .background(t.accent, RoundedCornerShape(2.dp))
+
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (prevLinked) {
+                                    Text(
+                                        text = "↳ Superset con il precedente",
+                                        color = t.accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(start = 10.dp)
                                     )
                                 }
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = if (linked) 8.dp else 0.dp),
-                                    shape = RoundedCornerShape(t.inputRadius),
-                                    color = t.surface2,
-                                    border = BorderStroke(1.dp, if (linked) t.accent else t.border)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    if (linked) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .heightIn(min = 120.dp)
+                                                .background(t.accent, RoundedCornerShape(2.dp))
+                                        )
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = if (linked) 8.dp else 0.dp),
+                                        shape = RoundedCornerShape(t.inputRadius),
+                                        color = t.surface2,
+                                        border = BorderStroke(1.dp, if (linked) t.accent else t.border)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = "${idx + 1}. ${ex.name}",
-                                                color = t.text,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                IconButton(
-                                                    onClick = {
-                                                        if (idx > 0) {
-                                                            val mutable = exercises.toMutableList()
-                                                            val tmp = mutable[idx - 1]
-                                                            mutable[idx - 1] = mutable[idx]
-                                                            mutable[idx] = tmp
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${idx + 1}. ${ex.name}",
+                                                    color = t.text,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (idx > 0) {
+                                                                val mutable = exercises.toMutableList()
+                                                                val tmp = mutable[idx - 1]
+                                                                mutable[idx - 1] = mutable[idx]
+                                                                mutable[idx] = tmp
+                                                                onExercisesChange(normalizeSupersetTail(mutable))
+                                                            }
+                                                        },
+                                                        enabled = idx > 0,
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.ArrowUpward, contentDescription = "Su", tint = if (idx > 0) t.text else t.muted.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            if (idx < exercises.lastIndex) {
+                                                                val mutable = exercises.toMutableList()
+                                                                val tmp = mutable[idx + 1]
+                                                                mutable[idx + 1] = mutable[idx]
+                                                                mutable[idx] = tmp
+                                                                onExercisesChange(normalizeSupersetTail(mutable))
+                                                            }
+                                                        },
+                                                        enabled = idx < exercises.lastIndex,
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.ArrowDownward, contentDescription = "Giù", tint = if (idx < exercises.lastIndex) t.text else t.muted.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            val mutable = exercises.toMutableList().apply { removeAt(idx) }
                                                             onExercisesChange(normalizeSupersetTail(mutable))
-                                                        }
-                                                    },
-                                                    enabled = idx > 0,
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Su", tint = if (idx > 0) t.text else t.muted.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        if (idx < exercises.lastIndex) {
-                                                            val mutable = exercises.toMutableList()
-                                                            val tmp = mutable[idx + 1]
-                                                            mutable[idx + 1] = mutable[idx]
-                                                            mutable[idx] = tmp
-                                                            onExercisesChange(normalizeSupersetTail(mutable))
-                                                        }
-                                                    },
-                                                    enabled = idx < exercises.lastIndex,
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Giù", tint = if (idx < exercises.lastIndex) t.text else t.muted.copy(alpha = 0.35f), modifier = Modifier.size(16.dp))
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        val mutable = exercises.toMutableList().apply { removeAt(idx) }
-                                                        onExercisesChange(normalizeSupersetTail(mutable))
-                                                    },
-                                                    modifier = Modifier.size(30.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.Close, contentDescription = "Rimuovi", tint = t.err, modifier = Modifier.size(16.dp))
+                                                        },
+                                                        modifier = Modifier.size(30.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.Close, contentDescription = "Rimuovi", tint = t.err, modifier = Modifier.size(16.dp))
+                                                    }
                                                 }
                                             }
-                                        }
 
-                                        // Sets / Reps / Rest / Effort target row
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = ex.setsCount.toString(),
-                                                onValueChange = { raw ->
-                                                    val parsed = raw.toIntOrNull()?.coerceIn(1, 10)
-                                                    if (parsed != null) {
-                                                        onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(setsCount = parsed) else item })
-                                                    }
-                                                },
-                                                label = { Text("Serie", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.weight(0.85f)
-                                            )
-                                            OutlinedTextField(
-                                                value = ex.repsSpec,
-                                                onValueChange = { raw ->
-                                                    val sec = if (ex.isTimed) Regex("^\\d+").find(raw)?.value?.toIntOrNull() else ex.targetSec
-                                                    onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(repsSpec = raw, targetSec = sec) else item })
-                                                },
-                                                label = { Text(if (ex.isTimed) "Sec" else "Reps", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.weight(1.1f)
-                                            )
-                                            OutlinedTextField(
-                                                value = ex.restSec.toString(),
-                                                onValueChange = { raw ->
-                                                    val parsed = raw.toIntOrNull()?.coerceIn(10, 600)
-                                                    if (parsed != null) {
-                                                        onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(restSec = parsed) else item })
-                                                    }
-                                                },
-                                                label = { Text("Rec(s)", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.weight(0.95f)
-                                            )
-                                            OutlinedTextField(
-                                                value = ex.rirTarget?.let {
-                                                    EffortScaleConverter.formatEffortNumber(EffortScaleConverter.toDisplayValue(it, effortScale))
-                                                }.orEmpty(),
-                                                onValueChange = { raw ->
-                                                    val parsed = raw.replace(',', '.').toDoubleOrNull()
-                                                    val canonical = parsed?.let { EffortScaleConverter.fromDisplayValue(it, effortScale) }
-                                                    onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(rirTarget = canonical) else item })
-                                                },
-                                                label = { Text(effortScale.name, fontSize = 10.sp) },
-                                                singleLine = true,
-                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.weight(0.85f)
-                                            )
-                                        }
+                                            // Sets / Reps / Rest / Effort target row
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = setsText,
+                                                    onValueChange = { raw ->
+                                                        val clean = raw.filter { it.isDigit() }.take(2)
+                                                        setsText = clean
+                                                        clean.toIntOrNull()?.takeIf { it in 1..30 }?.let { parsed ->
+                                                            onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(setsCount = parsed) else item })
+                                                        }
+                                                    },
+                                                    label = { Text("Serie", fontSize = 10.sp) },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.weight(0.85f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = ex.repsSpec,
+                                                    onValueChange = { raw ->
+                                                        val sec = if (ex.isTimed) Regex("^\\d+").find(raw)?.value?.toIntOrNull() else ex.targetSec
+                                                        onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(repsSpec = raw, targetSec = sec) else item })
+                                                    },
+                                                    label = { Text(if (ex.isTimed) "Sec" else "Reps", fontSize = 10.sp) },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.weight(1.1f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = restText,
+                                                    onValueChange = { raw ->
+                                                        val clean = raw.filter { it.isDigit() }.take(3)
+                                                        restText = clean
+                                                        clean.toIntOrNull()?.takeIf { it in 1..600 }?.let { parsed ->
+                                                            onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(restSec = parsed) else item })
+                                                        }
+                                                    },
+                                                    label = { Text("Rec(s)", fontSize = 10.sp) },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.weight(0.95f)
+                                                )
+                                                OutlinedTextField(
+                                                    value = effortText,
+                                                    onValueChange = { raw ->
+                                                        val clean = raw.filter { it.isDigit() || it == ',' || it == '.' }.take(4)
+                                                        effortText = clean
+                                                        if (clean.isBlank()) {
+                                                            onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(rirTarget = null) else item })
+                                                        } else if (!clean.endsWith(',') && !clean.endsWith('.')) {
+                                                            clean.replace(',', '.').toDoubleOrNull()?.let { parsed ->
+                                                                val canonical = EffortScaleConverter.fromDisplayValue(parsed, effortScale)
+                                                                onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(rirTarget = canonical) else item })
+                                                            }
+                                                        }
+                                                    },
+                                                    label = { Text(effortScale.name, fontSize = 10.sp) },
+                                                    singleLine = true,
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.weight(0.85f)
+                                                )
+                                            }
 
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            OutlinedTextField(
-                                                value = ex.tempo.orEmpty(),
-                                                onValueChange = { raw ->
-                                                    onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(tempo = raw.ifBlank { null }) else item })
-                                                },
-                                                label = { Text("Tempo", fontSize = 10.sp) },
-                                                placeholder = { Text("3-1-1-0", fontSize = 11.sp) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.width(104.dp)
-                                            )
-                                            OutlinedTextField(
-                                                value = ex.fixedNote,
-                                                onValueChange = { raw ->
-                                                    onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(fixedNote = raw) else item })
-                                                },
-                                                label = { Text("Nota fissa", fontSize = 10.sp) },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(t.inputRadius),
-                                                colors = fieldColors,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                        }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = ex.tempo.orEmpty(),
+                                                    onValueChange = { raw ->
+                                                        onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(tempo = raw.ifBlank { null }) else item })
+                                                    },
+                                                    label = { Text("Tempo", fontSize = 10.sp) },
+                                                    placeholder = { Text("3-1-1-0", fontSize = 11.sp) },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.width(104.dp)
+                                                )
+                                                OutlinedTextField(
+                                                    value = ex.fixedNote,
+                                                    onValueChange = { raw ->
+                                                        onExercisesChange(exercises.mapIndexed { i, item -> if (i == idx) item.copy(fixedNote = raw) else item })
+                                                    },
+                                                    label = { Text("Nota fissa", fontSize = 10.sp) },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(t.inputRadius),
+                                                    colors = fieldColors,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
 
-                                        if (idx < exercises.lastIndex) {
-                                            OmniFitPillButton(
-                                                text = if (ex.supersetWithNext) "Superset attivo con il prossimo" else "Superset con il prossimo",
-                                                onClick = {
-                                                    onExercisesChange(exercises.mapIndexed { i, item ->
-                                                        if (i == idx) item.copy(supersetWithNext = !item.supersetWithNext) else item
-                                                    })
-                                                },
-                                                primary = ex.supersetWithNext
-                                            )
+                                            if (idx < exercises.lastIndex) {
+                                                OmniFitPillButton(
+                                                    text = if (ex.supersetWithNext) "Superset attivo con il prossimo" else "Superset con il prossimo",
+                                                    onClick = {
+                                                        onExercisesChange(exercises.mapIndexed { i, item ->
+                                                            if (i == idx) item.copy(supersetWithNext = !item.supersetWithNext) else item
+                                                        })
+                                                    },
+                                                    primary = ex.supersetWithNext
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1021,6 +1130,7 @@ fun programExerciseFromCatalog(cat: CatalogExercise, epochMs: Long): ProgramExer
     setsCount = 3,
     repsSpec = if (cat.isTimed) "45s" else "8-10",
     restSec = if (cat.isTimed) 60 else 90,
+    rirTarget = 2.0,
     isBodyweight = cat.isBodyweight || cat.equipment == EquipmentType.CORPO_LIBERO,
     isTimed = cat.isTimed,
     targetSec = if (cat.isTimed) 45 else null,
