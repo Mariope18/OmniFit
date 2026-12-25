@@ -33,9 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,7 +48,6 @@ import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitCard
 import com.omnifit.app.theme.OmniFitPillButton
 import com.omnifit.app.theme.OmniFitSectionLabel
-import com.omnifit.app.theme.OmniFitSegmentedRow
 import com.omnifit.shared.domain.ResolvedActiveProgram
 import com.omnifit.shared.model.ActiveProgramKind
 import com.omnifit.shared.model.ActiveProgramSelection
@@ -72,8 +69,7 @@ import kotlinx.datetime.toLocalDateTime
 fun OggiScreen(
     profile: UserProfile,
     preferences: UserPreferences,
-    personalTemplates: List<WorkoutDayTemplate>,
-    personalMesocycles: List<Mesocycle>,
+    personalSchede: List<Mesocycle>,
     coachMesocycles: List<Mesocycle>,
     coachTemplates: List<WorkoutDayTemplate>,
     resolvedActiveProgram: ResolvedActiveProgram?,
@@ -81,16 +77,13 @@ fun OggiScreen(
     lcaStatus: LcaTrafficLight,
     onLcaChange: (LcaTrafficLight) -> Unit,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
-    onNewSingle: () -> Unit,
-    onEditSingle: (WorkoutDayTemplate) -> Unit,
-    onDeleteSingle: (WorkoutDayTemplate) -> Unit,
-    onOpenSingle: (WorkoutDayTemplate) -> Unit,
-    onNewMesocycle: () -> Unit,
-    onEditMesocycle: (Mesocycle) -> Unit,
-    onDeleteMesocycle: (Mesocycle) -> Unit,
-    onSelectMesocycleWeek: (Mesocycle, Int) -> Unit,
-    onEditMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
-    onOpenMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
+    onNewScheda: () -> Unit,
+    onEditScheda: (Mesocycle) -> Unit,
+    onDeleteScheda: (Mesocycle) -> Unit,
+    onSelectSchedaWeek: (Mesocycle, Int) -> Unit,
+    onEditSchedaDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
+    onOpenSchedaDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
+    onOpenCoachSingle: (WorkoutDayTemplate) -> Unit,
     onCloneCoachToPersonal: () -> Unit
 ) {
     val t = LocalOmniFitTokens.current
@@ -131,14 +124,10 @@ fun OggiScreen(
                 }
             } else {
                 coachMesocycles.forEach { meso ->
-                    MesocycleCard(
+                    CoachMesocycleCard(
                         meso = meso,
-                        isCoachReadOnly = true,
-                        onSelectWeek = { wk -> onSelectMesocycleWeek(meso, wk) },
-                        onEditMeso = {},
-                        onDeleteMeso = {},
-                        onEditDay = { _, _ -> },
-                        onOpenDay = { wk, d -> onOpenMesoDay(meso, wk, d) }
+                        onSelectWeek = { wk -> onSelectSchedaWeek(meso, wk) },
+                        onOpenDay = { wk, d -> onOpenSchedaDay(meso, wk, d) }
                     )
                 }
                 coachTemplates.forEach { tpl ->
@@ -149,7 +138,7 @@ fun OggiScreen(
                         }
                         OmniFitPillButton(
                             text = "Inizia ${tpl.name}",
-                            onClick = { onOpenSingle(tpl) },
+                            onClick = { onOpenCoachSingle(tpl) },
                             primary = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -209,25 +198,20 @@ fun OggiScreen(
                 Text(lcaStatus.rule, color = t.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
         } else {
-            // PERSONAL MODE — Active Program Card on top + Hybrid Compact Archive below
+            // PERSONAL MODE — Unified Scheda Attiva + Single Compact Archive
             PersonalOggiContent(
                 profile = profile,
-                personalTemplates = personalTemplates,
-                personalMesocycles = personalMesocycles,
+                personalSchede = personalSchede,
                 coachMesocycles = coachMesocycles,
                 coachTemplates = coachTemplates,
                 resolvedActiveProgram = resolvedActiveProgram,
                 onSetActiveProgram = onSetActiveProgram,
-                onNewSingle = onNewSingle,
-                onEditSingle = onEditSingle,
-                onDeleteSingle = onDeleteSingle,
-                onOpenSingle = onOpenSingle,
-                onNewMesocycle = onNewMesocycle,
-                onEditMesocycle = onEditMesocycle,
-                onDeleteMesocycle = onDeleteMesocycle,
-                onSelectMesocycleWeek = onSelectMesocycleWeek,
-                onEditMesoDay = onEditMesoDay,
-                onOpenMesoDay = onOpenMesoDay,
+                onNewScheda = onNewScheda,
+                onEditScheda = onEditScheda,
+                onDeleteScheda = onDeleteScheda,
+                onSelectSchedaWeek = onSelectSchedaWeek,
+                onEditSchedaDay = onEditSchedaDay,
+                onOpenSchedaDay = onOpenSchedaDay,
                 onCloneCoachToPersonal = onCloneCoachToPersonal
             )
         }
@@ -240,50 +224,34 @@ fun OggiScreen(
 @Composable
 private fun PersonalOggiContent(
     profile: UserProfile,
-    personalTemplates: List<WorkoutDayTemplate>,
-    personalMesocycles: List<Mesocycle>,
+    personalSchede: List<Mesocycle>,
     coachMesocycles: List<Mesocycle>,
     coachTemplates: List<WorkoutDayTemplate>,
     resolvedActiveProgram: ResolvedActiveProgram?,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
-    onNewSingle: () -> Unit,
-    onEditSingle: (WorkoutDayTemplate) -> Unit,
-    onDeleteSingle: (WorkoutDayTemplate) -> Unit,
-    onOpenSingle: (WorkoutDayTemplate) -> Unit,
-    onNewMesocycle: () -> Unit,
-    onEditMesocycle: (Mesocycle) -> Unit,
-    onDeleteMesocycle: (Mesocycle) -> Unit,
-    onSelectMesocycleWeek: (Mesocycle, Int) -> Unit,
-    onEditMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
-    onOpenMesoDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
+    onNewScheda: () -> Unit,
+    onEditScheda: (Mesocycle) -> Unit,
+    onDeleteScheda: (Mesocycle) -> Unit,
+    onSelectSchedaWeek: (Mesocycle, Int) -> Unit,
+    onEditSchedaDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
+    onOpenSchedaDay: (Mesocycle, Int, WorkoutDayTemplate) -> Unit,
     onCloneCoachToPersonal: () -> Unit
 ) {
     val t = LocalOmniFitTokens.current
-    val hasAnyPrograms = personalMesocycles.isNotEmpty() || personalTemplates.isNotEmpty()
+    val hasAnySchede = personalSchede.isNotEmpty()
 
-    // 1. Header & creation buttons
+    // 1. Header & single unified creation button
     Column {
         Text("Spazio personale · piani separati", color = t.muted, fontSize = 12.sp)
         Text("Oggi", color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OmniFitPillButton(
-            text = "+ Nuova Scheda",
-            onClick = onNewSingle,
-            primary = true,
-            modifier = Modifier.weight(1f)
-        )
-        OmniFitPillButton(
-            text = "+ Nuovo Mesociclo",
-            onClick = onNewMesocycle,
-            primary = true,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    OmniFitPillButton(
+        text = "+ Nuova Scheda",
+        onClick = onNewScheda,
+        primary = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 
     if (profile.coachEnabled && (coachMesocycles.isNotEmpty() || coachTemplates.isNotEmpty())) {
         Surface(
@@ -310,35 +278,27 @@ private fun PersonalOggiContent(
         }
     }
 
-    // 2. Top "Programma Attivo" Card
+    // 2. Top "Scheda Attiva" Card
     when (resolvedActiveProgram) {
         is ResolvedActiveProgram.ActiveMesocycle -> {
-            ActiveMesocycleHeroCard(
+            ActiveSchedaHeroCard(
                 active = resolvedActiveProgram,
                 onDeactivate = { onSetActiveProgram(null) },
-                onSelectWeek = { wk -> onSelectMesocycleWeek(resolvedActiveProgram.mesocycle, wk) },
-                onEditMeso = { onEditMesocycle(resolvedActiveProgram.mesocycle) },
-                onEditDay = { wk, d -> onEditMesoDay(resolvedActiveProgram.mesocycle, wk, d) },
-                onOpenDay = { wk, d -> onOpenMesoDay(resolvedActiveProgram.mesocycle, wk, d) }
+                onSelectWeek = { wk -> onSelectSchedaWeek(resolvedActiveProgram.mesocycle, wk) },
+                onEditScheda = { onEditScheda(resolvedActiveProgram.mesocycle) },
+                onEditDay = { wk, d -> onEditSchedaDay(resolvedActiveProgram.mesocycle, wk, d) },
+                onOpenDay = { wk, d -> onOpenSchedaDay(resolvedActiveProgram.mesocycle, wk, d) }
             )
         }
-        is ResolvedActiveProgram.ActiveSingle -> {
-            ActiveSingleHeroCard(
-                template = resolvedActiveProgram.template,
-                onDeactivate = { onSetActiveProgram(null) },
-                onOpenSingle = { onOpenSingle(resolvedActiveProgram.template) },
-                onEditSingle = { onEditSingle(resolvedActiveProgram.template) }
-            )
-        }
-        null -> {
+        else -> {
             OmniFitCard(tonal = true) {
-                OmniFitSectionLabel("Programma attivo")
-                Text("Nessun programma attivo", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                OmniFitSectionLabel("Scheda attiva")
+                Text("Nessuna scheda attiva", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = if (hasAnyPrograms) {
-                        "Tocca un mesociclo o una scheda nell'archivio qui sotto e premi ★ Rendi attivo per averlo sempre pronto qui e nel tab Seduta."
+                    text = if (hasAnySchede) {
+                        "Tocca una scheda nell'archivio qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
                     } else {
-                        "Crea la tua prima Scheda o Mesociclo con i pulsanti qui sopra: diventerà subito il tuo Programma Attivo."
+                        "Premi \"+ Nuova Scheda\" qui sopra per creare la tua prima scheda (libera o a settimane): diventerà subito attiva."
                     },
                     color = t.muted,
                     fontSize = 12.sp,
@@ -348,27 +308,14 @@ private fun PersonalOggiContent(
         }
     }
 
-    // 3. Hybrid Compact Archive (Segmented Switcher + Smart Search + 1-Line Expandable Rows)
-    if (hasAnyPrograms) {
-        var archiveTab by remember {
-            mutableIntStateOf(if (personalMesocycles.isEmpty() && personalTemplates.isNotEmpty()) 1 else 0)
-        }
+    // 3. Unified Compact Archive (Single List + Smart Search + 1-Line Expandable Rows)
+    if (hasAnySchede) {
         var searchOpenManual by remember { mutableStateOf(false) }
         var searchQuery by remember { mutableStateOf("") }
-        var expandedRowKey by remember { mutableStateOf<String?>(null) }
+        var expandedSchedaId by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(personalMesocycles.isEmpty(), personalTemplates.isEmpty()) {
-            if (archiveTab == 0 && personalMesocycles.isEmpty() && personalTemplates.isNotEmpty()) {
-                archiveTab = 1
-            } else if (archiveTab == 1 && personalTemplates.isEmpty() && personalMesocycles.isNotEmpty()) {
-                archiveTab = 0
-            }
-        }
-
-        val currentCount = if (archiveTab == 0) personalMesocycles.size else personalTemplates.size
-        val showSearch = searchOpenManual || currentCount >= 5 || searchQuery.isNotBlank()
-        val activeMesoId = (resolvedActiveProgram as? ResolvedActiveProgram.ActiveMesocycle)?.mesocycle?.id
-        val activeSingleId = (resolvedActiveProgram as? ResolvedActiveProgram.ActiveSingle)?.template?.id
+        val showSearch = searchOpenManual || personalSchede.size >= 5 || searchQuery.isNotBlank()
+        val activeSchedaId = (resolvedActiveProgram as? ResolvedActiveProgram.ActiveMesocycle)?.mesocycle?.id
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
@@ -376,7 +323,7 @@ private fun PersonalOggiContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OmniFitSectionLabel("Archivio programmi")
+                OmniFitSectionLabel("Archivio schede (${personalSchede.size})")
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -395,30 +342,18 @@ private fun PersonalOggiContent(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Cerca programmi",
+                        contentDescription = "Cerca schede",
                         tint = if (showSearch) t.accentSoftFg else t.muted,
                         modifier = Modifier.size(16.dp)
                     )
                 }
             }
 
-            OmniFitSegmentedRow(
-                options = listOf(
-                    "Mesocicli (${personalMesocycles.size})",
-                    "Schede (${personalTemplates.size})"
-                ),
-                selectedIndex = archiveTab,
-                onSelect = { idx ->
-                    archiveTab = idx
-                    expandedRowKey = null
-                }
-            )
-
             AnimatedVisibility(visible = showSearch) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Cerca per nome o esercizio...", color = t.muted, fontSize = 13.sp) },
+                    placeholder = { Text("Cerca per nome, giorno o esercizio...", color = t.muted, fontSize = 13.sp) },
                     singleLine = true,
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null, tint = t.muted, modifier = Modifier.size(18.dp))
@@ -444,223 +379,126 @@ private fun PersonalOggiContent(
             }
 
             val q = searchQuery.trim()
-            if (archiveTab == 0) {
-                val filteredMesos = if (q.isBlank()) {
-                    personalMesocycles
-                } else {
-                    personalMesocycles.filter { meso ->
-                        meso.name.contains(q, ignoreCase = true) ||
-                            meso.splitName.contains(q, ignoreCase = true) ||
-                            meso.templateDays.any { d ->
+            val filteredSchede = if (q.isBlank()) {
+                personalSchede
+            } else {
+                personalSchede.filter { scheda ->
+                    scheda.name.contains(q, ignoreCase = true) ||
+                        scheda.splitName.contains(q, ignoreCase = true) ||
+                        scheda.templateDays.any { d ->
+                            d.name.contains(q, ignoreCase = true) ||
+                                d.exercises.any { it.name.contains(q, ignoreCase = true) }
+                        } ||
+                        scheda.weeks.any { w ->
+                            w.days.any { d ->
                                 d.name.contains(q, ignoreCase = true) ||
                                     d.exercises.any { it.name.contains(q, ignoreCase = true) }
-                            } ||
-                            meso.weeks.any { w ->
-                                w.days.any { d ->
-                                    d.name.contains(q, ignoreCase = true) ||
-                                        d.exercises.any { it.name.contains(q, ignoreCase = true) }
-                                }
-                            }
-                    }
-                }
-
-                if (filteredMesos.isEmpty()) {
-                    OmniFitCard(tonal = true) {
-                        Text(
-                            text = if (q.isNotBlank()) {
-                                "Nessun mesociclo trovato per \"$q\"."
-                            } else {
-                                "Nessun mesociclo salvato. Premi \"+ Nuovo Mesociclo\" per crearlo in 3 passi."
-                            },
-                            color = t.muted,
-                            fontSize = 12.sp
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        filteredMesos.forEach { meso ->
-                            val rowKey = "meso:${meso.id}"
-                            val isActive = meso.id == activeMesoId
-                            val isExpanded = expandedRowKey == rowKey
-                            val currentWeek = meso.weeks.firstOrNull { it.weekNumber == meso.selectedWeek }
-                                ?: meso.weeks.firstOrNull()
-
-                            CompactArchiveRowCard(
-                                title = meso.name,
-                                subtitle = "${meso.weeks.size} sett · ${meso.splitName} · S${currentWeek?.weekNumber ?: 1}",
-                                isActive = isActive,
-                                isExpanded = isExpanded,
-                                onToggleExpand = { expandedRowKey = if (isExpanded) null else rowKey }
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (isActive) {
-                                        OmniFitPillButton(
-                                            text = "Disattiva",
-                                            onClick = {
-                                                onSetActiveProgram(null)
-                                                expandedRowKey = null
-                                            },
-                                            primary = false,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    } else {
-                                        OmniFitPillButton(
-                                            text = "★ Rendi attivo",
-                                            onClick = {
-                                                onSetActiveProgram(ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, meso.id))
-                                                expandedRowKey = null
-                                            },
-                                            primary = false,
-                                            soft = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    OmniFitPillButton(
-                                        text = "Modifica",
-                                        onClick = { onEditMesocycle(meso) },
-                                        primary = false
-                                    )
-                                    IconButton(
-                                        onClick = { onDeleteMesocycle(meso) },
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(t.buttonRadius))
-                                            .background(t.errBg)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = "Elimina mesociclo",
-                                            tint = t.err,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-
-                                if (!isActive && currentWeek != null && currentWeek.days.isNotEmpty()) {
-                                    Text(
-                                        text = "Avvia giornata al volo (S${currentWeek.weekNumber}):",
-                                        color = t.muted,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        currentWeek.days.forEach { day ->
-                                            OmniFitPillButton(
-                                                text = "▶ ${day.name}",
-                                                onClick = { onOpenMesoDay(meso, currentWeek.weekNumber, day) },
-                                                primary = true
-                                            )
-                                        }
-                                    }
-                                }
                             }
                         }
-                    }
+                }
+            }
+
+            if (filteredSchede.isEmpty()) {
+                OmniFitCard(tonal = true) {
+                    Text(
+                        text = "Nessuna scheda trovata per \"$q\".",
+                        color = t.muted,
+                        fontSize = 12.sp
+                    )
                 }
             } else {
-                val filteredSingles = if (q.isBlank()) {
-                    personalTemplates
-                } else {
-                    personalTemplates.filter { single ->
-                        single.name.contains(q, ignoreCase = true) ||
-                            single.warmupNote.contains(q, ignoreCase = true) ||
-                            single.exercises.any { it.name.contains(q, ignoreCase = true) }
-                    }
-                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    filteredSchede.forEach { scheda ->
+                        val isActive = scheda.id == activeSchedaId
+                        val isExpanded = expandedSchedaId == scheda.id
+                        val currentWeek = scheda.weeks.firstOrNull { it.weekNumber == scheda.selectedWeek }
+                            ?: scheda.weeks.firstOrNull()
+                        val daysCount = currentWeek?.days?.size ?: scheda.templateDays.size
+                        val dayWord = if (daysCount == 1) "giorno" else "giorni"
+                        val subtitle = if (scheda.hasWeeks) {
+                            "${scheda.weeks.size} sett · $daysCount $dayWord · S${currentWeek?.weekNumber ?: 1}"
+                        } else {
+                            val totalSets = currentWeek?.days?.sumOf { d -> d.exercises.sumOf { it.setsCount } } ?: 0
+                            "Scheda libera · $daysCount $dayWord · $totalSets serie"
+                        }
 
-                if (filteredSingles.isEmpty()) {
-                    OmniFitCard(tonal = true) {
-                        Text(
-                            text = if (q.isNotBlank()) {
-                                "Nessuna scheda singola trovata per \"$q\"."
-                            } else {
-                                "Nessuna scheda singola salvata. Premi \"+ Nuova Scheda\" (Card Guidato o Testo Keep)."
-                            },
-                            color = t.muted,
-                            fontSize = 12.sp
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        filteredSingles.forEach { single ->
-                            val rowKey = "single:${single.id}"
-                            val isActive = single.id == activeSingleId
-                            val isExpanded = expandedRowKey == rowKey
-                            val totalSets = single.exercises.sumOf { it.setsCount }
-
-                            CompactArchiveRowCard(
-                                title = single.name,
-                                subtitle = "${single.exercises.size} esercizi · $totalSets serie" +
-                                    if (single.warmupNote.isNotBlank()) " · ${single.warmupNote}" else "",
-                                isActive = isActive,
-                                isExpanded = isExpanded,
-                                onToggleExpand = { expandedRowKey = if (isExpanded) null else rowKey }
+                        CompactArchiveRowCard(
+                            title = scheda.name,
+                            subtitle = subtitle,
+                            isActive = isActive,
+                            isExpanded = isExpanded,
+                            onToggleExpand = { expandedSchedaId = if (isExpanded) null else scheda.id }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (isActive) {
-                                        OmniFitPillButton(
-                                            text = "Disattiva",
-                                            onClick = {
-                                                onSetActiveProgram(null)
-                                                expandedRowKey = null
-                                            },
-                                            primary = false,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    } else {
-                                        OmniFitPillButton(
-                                            text = "★ Rendi attivo",
-                                            onClick = {
-                                                onSetActiveProgram(ActiveProgramSelection(ActiveProgramKind.SINGLE, single.id))
-                                                expandedRowKey = null
-                                            },
-                                            primary = false,
-                                            soft = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
+                                if (isActive) {
                                     OmniFitPillButton(
-                                        text = "Avvia al volo",
-                                        onClick = { onOpenSingle(single) },
-                                        primary = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OmniFitPillButton(
-                                        text = "Modifica scheda",
-                                        onClick = { onEditSingle(single) },
+                                        text = "Disattiva",
+                                        onClick = {
+                                            onSetActiveProgram(null)
+                                            expandedSchedaId = null
+                                        },
                                         primary = false,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(
-                                        onClick = { onDeleteSingle(single) },
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(t.buttonRadius))
-                                            .background(t.errBg)
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.Delete,
-                                            contentDescription = "Elimina scheda",
-                                            tint = t.err,
-                                            modifier = Modifier.size(18.dp)
+                                } else {
+                                    OmniFitPillButton(
+                                        text = "★ Rendi attiva",
+                                        onClick = {
+                                            onSetActiveProgram(ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, scheda.id))
+                                            expandedSchedaId = null
+                                        },
+                                        primary = false,
+                                        soft = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                OmniFitPillButton(
+                                    text = "Modifica",
+                                    onClick = { onEditScheda(scheda) },
+                                    primary = false
+                                )
+                                IconButton(
+                                    onClick = { onDeleteScheda(scheda) },
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(t.buttonRadius))
+                                        .background(t.errBg)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Delete,
+                                        contentDescription = "Elimina scheda",
+                                        tint = t.err,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            if (!isActive && currentWeek != null && currentWeek.days.isNotEmpty()) {
+                                Text(
+                                    text = if (scheda.hasWeeks) {
+                                        "Avvia giornata al volo (S${currentWeek.weekNumber}):"
+                                    } else {
+                                        "Avvia al volo:"
+                                    },
+                                    color = t.muted,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    currentWeek.days.forEach { day ->
+                                        OmniFitPillButton(
+                                            text = "▶ ${day.name}",
+                                            onClick = { onOpenSchedaDay(scheda, currentWeek.weekNumber, day) },
+                                            primary = true
                                         )
                                     }
                                 }
@@ -674,17 +512,19 @@ private fun PersonalOggiContent(
 }
 
 @Composable
-private fun ActiveMesocycleHeroCard(
+private fun ActiveSchedaHeroCard(
     active: ResolvedActiveProgram.ActiveMesocycle,
     onDeactivate: () -> Unit,
     onSelectWeek: (Int) -> Unit,
-    onEditMeso: () -> Unit,
+    onEditScheda: () -> Unit,
     onEditDay: (Int, WorkoutDayTemplate) -> Unit,
     onOpenDay: (Int, WorkoutDayTemplate) -> Unit
 ) {
     val t = LocalOmniFitTokens.current
-    val meso = active.mesocycle
+    val scheda = active.mesocycle
     val currentWeek = active.currentWeek
+    val days = currentWeek?.days.orEmpty()
+    val dayWord = if (days.size == 1) "giorno" else "giorni"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -708,7 +548,7 @@ private fun ActiveMesocycleHeroCard(
                     border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
                 ) {
                     Text(
-                        text = "★ PROGRAMMA ATTIVO",
+                        text = "★ SCHEDA ATTIVA",
                         color = t.accentSoftFg,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -717,29 +557,33 @@ private fun ActiveMesocycleHeroCard(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OmniFitPillButton(text = "Modifica", onClick = onEditMeso, primary = false)
+                    OmniFitPillButton(text = "Modifica", onClick = onEditScheda, primary = false)
                     OmniFitPillButton(text = "Disattiva", onClick = onDeactivate, primary = false)
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(meso.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                Text(scheda.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
-                    text = "${meso.weeks.size} sett · ${meso.splitName}" +
-                        if (meso.deloadLastWeek) " · Scarico finale" else "",
+                    text = if (scheda.hasWeeks) {
+                        "${scheda.weeks.size} sett · ${days.size} $dayWord/sett" +
+                            if (scheda.deloadLastWeek) " · Scarico finale" else ""
+                    } else {
+                        "Scheda libera · ${days.size} $dayWord"
+                    },
                     color = t.muted,
                     fontSize = 12.sp
                 )
             }
 
-            if (meso.weeks.isNotEmpty()) {
+            if (scheda.hasWeeks && scheda.weeks.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    meso.weeks.forEach { wk ->
+                    scheda.weeks.forEach { wk ->
                         val selected = wk.weekNumber == currentWeek?.weekNumber
                         OmniFitPillButton(
                             text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
@@ -752,7 +596,7 @@ private fun ActiveMesocycleHeroCard(
 
             currentWeek?.days?.forEach { day ->
                 val totalSets = day.exercises.sumOf { it.setsCount }
-                val isSuggested = day.id == active.nextSuggestedDay?.id
+                val isSuggested = days.size > 1 && day.id == active.nextSuggestedDay?.id
                 Surface(
                     shape = RoundedCornerShape(t.inputRadius),
                     color = t.surface2,
@@ -794,10 +638,18 @@ private fun ActiveMesocycleHeroCard(
                                 }
                             }
                             Text(
-                                text = "${day.exercises.size} es. · $totalSets serie · " +
-                                    if (currentWeek.isDeload) "Scarico" else "Progressione",
+                                text = buildString {
+                                    append("${day.exercises.size} es. · $totalSets serie")
+                                    if (scheda.hasWeeks) {
+                                        append(if (currentWeek.isDeload) " · Scarico" else " · Progressione")
+                                    } else if (day.warmupNote.isNotBlank()) {
+                                        append(" · ${day.warmupNote}")
+                                    }
+                                },
                                 color = t.muted,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -814,92 +666,6 @@ private fun ActiveMesocycleHeroCard(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActiveSingleHeroCard(
-    template: WorkoutDayTemplate,
-    onDeactivate: () -> Unit,
-    onOpenSingle: () -> Unit,
-    onEditSingle: () -> Unit
-) {
-    val t = LocalOmniFitTokens.current
-    val totalSets = template.exercises.sumOf { it.setsCount }
-    val previewLine = if (template.exercises.isNotEmpty()) {
-        template.exercises.take(3).joinToString(" · ") { it.name } +
-            if (template.exercises.size > 3) " · +${template.exercises.size - 3}" else ""
-    } else ""
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(t.cardRadius),
-        colors = CardDefaults.cardColors(containerColor = t.surface),
-        border = BorderStroke(1.5.dp, t.accent),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = t.accentSoft,
-                    shape = RoundedCornerShape(999.dp),
-                    border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = "★ PROGRAMMA ATTIVO",
-                        color = t.accentSoftFg,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.7.sp,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                    )
-                }
-                OmniFitPillButton(text = "Disattiva", onClick = onDeactivate, primary = false)
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(template.name, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                Text(
-                    text = "${template.exercises.size} esercizi · $totalSets serie" +
-                        if (template.warmupNote.isNotBlank()) " · Risc.: ${template.warmupNote}" else "",
-                    color = t.muted,
-                    fontSize = 12.sp
-                )
-                if (previewLine.isNotBlank()) {
-                    Text(
-                        text = previewLine,
-                        color = t.muted,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OmniFitPillButton(
-                    text = "Inizia seduta",
-                    onClick = onOpenSingle,
-                    primary = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OmniFitPillButton(
-                    text = "Modifica",
-                    onClick = onEditSingle,
-                    primary = false
-                )
             }
         }
     }
@@ -951,7 +717,7 @@ private fun CompactArchiveRowCard(
                         if (isActive) {
                             Surface(color = t.accentSoft, shape = RoundedCornerShape(999.dp)) {
                                 Text(
-                                    text = "★ Attivo",
+                                    text = "★ Attiva",
                                     color = t.accentSoftFg,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
@@ -992,50 +758,26 @@ private fun CompactArchiveRowCard(
 }
 
 @Composable
-private fun MesocycleCard(
+private fun CoachMesocycleCard(
     meso: Mesocycle,
-    isCoachReadOnly: Boolean,
     onSelectWeek: (Int) -> Unit,
-    onEditMeso: () -> Unit,
-    onDeleteMeso: () -> Unit,
-    onEditDay: (Int, WorkoutDayTemplate) -> Unit,
     onOpenDay: (Int, WorkoutDayTemplate) -> Unit
 ) {
     val t = LocalOmniFitTokens.current
     val selectedWeek = meso.weeks.firstOrNull { it.weekNumber == meso.selectedWeek } ?: meso.weeks.firstOrNull()
 
     OmniFitCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(meso.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "${meso.weeks.size} sett · ${meso.splitName}" +
-                        if (meso.deloadLastWeek) " · Scarico finale" else "",
-                    color = t.muted,
-                    fontSize = 12.sp
-                )
-            }
-            if (!isCoachReadOnly) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OmniFitPillButton(text = "Modifica", onClick = onEditMeso, primary = false)
-                    IconButton(
-                        onClick = onDeleteMeso,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(t.buttonRadius))
-                            .background(t.errBg)
-                    ) {
-                        Icon(Icons.Rounded.Delete, contentDescription = "Elimina", tint = t.err, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(meso.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = "${meso.weeks.size} sett · ${meso.splitName}" +
+                    if (meso.deloadLastWeek) " · Scarico finale" else "",
+                color = t.muted,
+                fontSize = 12.sp
+            )
         }
 
-        if (meso.weeks.isNotEmpty()) {
+        if (meso.hasWeeks && meso.weeks.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1074,20 +816,11 @@ private fun MesocycleCard(
                             fontSize = 11.sp
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (!isCoachReadOnly) {
-                            OmniFitPillButton(
-                                text = "Mod.",
-                                onClick = { onEditDay(selectedWeek.weekNumber, day) },
-                                primary = false
-                            )
-                        }
-                        OmniFitPillButton(
-                            text = "Apri",
-                            onClick = { onOpenDay(selectedWeek.weekNumber, day) },
-                            primary = true
-                        )
-                    }
+                    OmniFitPillButton(
+                        text = "Apri",
+                        onClick = { onOpenDay(selectedWeek.weekNumber, day) },
+                        primary = true
+                    )
                 }
             }
         }

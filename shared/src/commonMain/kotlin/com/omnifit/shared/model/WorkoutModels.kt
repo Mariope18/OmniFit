@@ -64,7 +64,8 @@ data class Mesocycle(
     val splitName: String = "A-B-A",
     val deloadLastWeek: Boolean = false,
     val templateDays: List<WorkoutDayTemplate> = emptyList(),
-    val selectedWeek: Int = 1
+    val selectedWeek: Int = 1,
+    val hasWeeks: Boolean = true
 )
 
 @Serializable
