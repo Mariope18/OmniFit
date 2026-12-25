@@ -189,11 +189,27 @@ object MesocycleGenerator {
                     val key = weekDayKey(baseWeek.weekNumber, dayIdx)
                     val prevDay = prevWeek.days.getOrNull(dayIdx)
                     if (key in customizedKeys && prevDay != null) {
+                        val enrichedExercises = prevDay.exercises.map { prevEx ->
+                            val baseMatch = baseDay.exercises.firstOrNull { b ->
+                                b.id == prevEx.id ||
+                                    (b.catalogId != null && b.catalogId == prevEx.catalogId) ||
+                                    b.name.equals(prevEx.name, ignoreCase = true)
+                            }
+                            if (baseMatch == null) {
+                                prevEx
+                            } else {
+                                prevEx.copy(
+                                    fixedNote = if (prevEx.fixedNote.isBlank() && baseMatch.fixedNote.isNotBlank()) baseMatch.fixedNote else prevEx.fixedNote,
+                                    rirTarget = prevEx.rirTarget ?: baseMatch.rirTarget
+                                )
+                            }
+                        }
                         prevDay.copy(
                             id = baseDay.id,
                             name = baseDay.name,
                             dayCode = baseDay.dayCode,
-                            source = source
+                            source = source,
+                            exercises = enrichedExercises
                         )
                     } else {
                         baseDay
