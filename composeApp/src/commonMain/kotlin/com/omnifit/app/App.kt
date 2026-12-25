@@ -64,6 +64,7 @@ import com.omnifit.app.ui.MisureScreen
 import com.omnifit.app.ui.OggiScreen
 import com.omnifit.app.ui.ProfileScreen
 import com.omnifit.app.ui.ProgressiScreen
+import com.omnifit.app.ui.SchedaOverviewScreen
 import com.omnifit.app.ui.SchedaWizardScreen
 import com.omnifit.app.ui.SedutaScreen
 import com.omnifit.app.ui.SettingsScreen
@@ -102,7 +103,8 @@ private sealed interface OverlayRoute {
     data object None : OverlayRoute
     data object Profile : OverlayRoute
     data object Settings : OverlayRoute
-    data class SchedaWizard(val existing: Mesocycle?) : OverlayRoute
+    data class SchedaOverview(val schedaId: String) : OverlayRoute
+    data class SchedaWizard(val existing: Mesocycle?, val returnToOverview: Boolean = false) : OverlayRoute
     data class SchedaDayEditor(val scheda: Mesocycle, val weekNumber: Int, val day: WorkoutDayTemplate) : OverlayRoute
 }
 
@@ -158,7 +160,12 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
 
     // Handle native Android swipe-back gesture cleanly instead of closing the app
     PlatformBackHandler(enabled = overlay != OverlayRoute.None) {
-        overlay = OverlayRoute.None
+        val current = overlay
+        overlay = if (current is OverlayRoute.SchedaWizard && current.returnToOverview && current.existing != null) {
+            OverlayRoute.SchedaOverview(current.existing.id)
+        } else {
+            OverlayRoute.None
+        }
     }
     PlatformBackHandler(enabled = overlay == OverlayRoute.None && currentTab != MainTab.OGGI) {
         currentTab = MainTab.OGGI
@@ -277,13 +284,56 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     )
                 }
 
+                is OverlayRoute.SchedaOverview -> {
+                    val targetScheda = (personalSchede + coachMesocycles).firstOrNull { it.id == route.schedaId }
+                    if (targetScheda == null) {
+                        overlay = OverlayRoute.None
+                    } else {
+                        SchedaOverviewScreen(
+                            scheda = targetScheda,
+                            effortScale = preferences.effortScale,
+                            onBack = { overlay = OverlayRoute.None },
+                            onEditScheda = if (targetScheda.source == WorkoutSource.PERSONAL) {
+                                { overlay = OverlayRoute.SchedaWizard(targetScheda, returnToOverview = true) }
+                            } else {
+                                null
+                            },
+                            onStartDay = { weekNum, day ->
+                                val kind = if (targetScheda.source == WorkoutSource.COACH) {
+                                    ActiveWorkoutKind.COACH
+                                } else {
+                                    ActiveWorkoutKind.MESOCYCLE
+                                }
+                                overlay = OverlayRoute.None
+                                startDraftFromTemplate(
+                                    ref = ActiveWorkoutRef(
+                                        kind = kind,
+                                        mesocycleId = targetScheda.id,
+                                        weekNumber = weekNum,
+                                        dayId = day.id
+                                    ),
+                                    title = sessionTitleForSchedaDay(targetScheda, weekNum, day),
+                                    day = day
+                                )
+                            },
+                            onMessage = { toastMessage = it }
+                        )
+                    }
+                }
+
                 is OverlayRoute.SchedaWizard -> {
                     SchedaWizardScreen(
                         existing = route.existing,
                         importableTemplates = importableDays,
                         catalog = catalog,
                         effortScale = preferences.effortScale,
-                        onBack = { overlay = OverlayRoute.None },
+                        onBack = {
+                            overlay = if (route.returnToOverview && route.existing != null) {
+                                OverlayRoute.SchedaOverview(route.existing.id)
+                            } else {
+                                OverlayRoute.None
+                            }
+                        },
                         onSave = { saved ->
                             val autoActivate = route.existing == null && resolvedActivePersonalProgram == null
                             scope.launch {
@@ -294,7 +344,11 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                     )
                                 }
                             }
-                            overlay = OverlayRoute.None
+                            overlay = if (route.returnToOverview) {
+                                OverlayRoute.SchedaOverview(saved.id)
+                            } else {
+                                OverlayRoute.None
+                            }
                             toastMessage = when {
                                 autoActivate -> "Scheda \"${saved.name}\" creata e resa Attiva!"
                                 route.existing == null -> "Scheda \"${saved.name}\" creata!"
@@ -439,6 +493,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                             }
                                         },
                                         onNewScheda = { overlay = OverlayRoute.SchedaWizard(null) },
+                                        onViewScheda = { scheda -> overlay = OverlayRoute.SchedaOverview(scheda.id) },
                                         onEditScheda = { overlay = OverlayRoute.SchedaWizard(it) },
                                         onDeleteScheda = { deleteSchedaRequest = it },
                                         onSelectSchedaWeek = { scheda, weekNum ->
