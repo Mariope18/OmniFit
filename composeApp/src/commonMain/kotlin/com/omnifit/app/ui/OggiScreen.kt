@@ -78,6 +78,7 @@ fun OggiScreen(
     onLcaChange: (LcaTrafficLight) -> Unit,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
     onNewScheda: () -> Unit,
+    onViewScheda: (Mesocycle) -> Unit,
     onEditScheda: (Mesocycle) -> Unit,
     onDeleteScheda: (Mesocycle) -> Unit,
     onSelectSchedaWeek: (Mesocycle, Int) -> Unit,
@@ -126,6 +127,7 @@ fun OggiScreen(
                 coachMesocycles.forEach { meso ->
                     CoachMesocycleCard(
                         meso = meso,
+                        onViewScheda = { onViewScheda(meso) },
                         onSelectWeek = { wk -> onSelectSchedaWeek(meso, wk) },
                         onOpenDay = { wk, d -> onOpenSchedaDay(meso, wk, d) }
                     )
@@ -207,6 +209,7 @@ fun OggiScreen(
                 resolvedActiveProgram = resolvedActiveProgram,
                 onSetActiveProgram = onSetActiveProgram,
                 onNewScheda = onNewScheda,
+                onViewScheda = onViewScheda,
                 onEditScheda = onEditScheda,
                 onDeleteScheda = onDeleteScheda,
                 onSelectSchedaWeek = onSelectSchedaWeek,
@@ -230,6 +233,7 @@ private fun PersonalOggiContent(
     resolvedActiveProgram: ResolvedActiveProgram?,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
     onNewScheda: () -> Unit,
+    onViewScheda: (Mesocycle) -> Unit,
     onEditScheda: (Mesocycle) -> Unit,
     onDeleteScheda: (Mesocycle) -> Unit,
     onSelectSchedaWeek: (Mesocycle, Int) -> Unit,
@@ -285,6 +289,7 @@ private fun PersonalOggiContent(
                 active = resolvedActiveProgram,
                 onDeactivate = { onSetActiveProgram(null) },
                 onSelectWeek = { wk -> onSelectSchedaWeek(resolvedActiveProgram.mesocycle, wk) },
+                onViewScheda = { onViewScheda(resolvedActiveProgram.mesocycle) },
                 onEditScheda = { onEditScheda(resolvedActiveProgram.mesocycle) },
                 onEditDay = { wk, d -> onEditSchedaDay(resolvedActiveProgram.mesocycle, wk, d) },
                 onOpenDay = { wk, d -> onOpenSchedaDay(resolvedActiveProgram.mesocycle, wk, d) }
@@ -296,7 +301,7 @@ private fun PersonalOggiContent(
                 Text("Nessuna scheda attiva", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
                     text = if (hasAnySchede) {
-                        "Tocca una scheda nell'archivio qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
+                        "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
                     } else {
                         "Premi \"+ Nuova Scheda\" qui sopra per creare la tua prima scheda (libera o a settimane): diventerà subito attiva."
                     },
@@ -323,7 +328,7 @@ private fun PersonalOggiContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OmniFitSectionLabel("Archivio schede (${personalSchede.size})")
+                OmniFitSectionLabel("Le tue schede (${personalSchede.size})")
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -434,6 +439,13 @@ private fun PersonalOggiContent(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                OmniFitPillButton(
+                                    text = "Vedi scheda",
+                                    onClick = { onViewScheda(scheda) },
+                                    primary = false,
+                                    soft = true,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 if (isActive) {
                                     OmniFitPillButton(
                                         text = "Disattiva",
@@ -452,14 +464,20 @@ private fun PersonalOggiContent(
                                             expandedSchedaId = null
                                         },
                                         primary = false,
-                                        soft = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 OmniFitPillButton(
-                                    text = "Modifica",
+                                    text = "Modifica scheda",
                                     onClick = { onEditScheda(scheda) },
-                                    primary = false
+                                    primary = false,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
                                     onClick = { onDeleteScheda(scheda) },
@@ -516,6 +534,7 @@ private fun ActiveSchedaHeroCard(
     active: ResolvedActiveProgram.ActiveMesocycle,
     onDeactivate: () -> Unit,
     onSelectWeek: (Int) -> Unit,
+    onViewScheda: () -> Unit,
     onEditScheda: () -> Unit,
     onEditDay: (Int, WorkoutDayTemplate) -> Unit,
     onOpenDay: (Int, WorkoutDayTemplate) -> Unit
@@ -575,6 +594,14 @@ private fun ActiveSchedaHeroCard(
                     fontSize = 12.sp
                 )
             }
+
+            OmniFitPillButton(
+                text = "Vedi scheda completa",
+                onClick = onViewScheda,
+                primary = false,
+                soft = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (scheda.hasWeeks && scheda.weeks.isNotEmpty()) {
                 Row(
@@ -760,6 +787,7 @@ private fun CompactArchiveRowCard(
 @Composable
 private fun CoachMesocycleCard(
     meso: Mesocycle,
+    onViewScheda: () -> Unit,
     onSelectWeek: (Int) -> Unit,
     onOpenDay: (Int, WorkoutDayTemplate) -> Unit
 ) {
@@ -776,6 +804,14 @@ private fun CoachMesocycleCard(
                 fontSize = 12.sp
             )
         }
+
+        OmniFitPillButton(
+            text = "Vedi scheda completa",
+            onClick = onViewScheda,
+            primary = false,
+            soft = true,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         if (meso.hasWeeks && meso.weeks.isNotEmpty()) {
             Row(
