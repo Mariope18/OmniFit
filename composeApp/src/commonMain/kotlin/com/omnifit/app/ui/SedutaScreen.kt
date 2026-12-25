@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -96,6 +98,7 @@ private data class KeypadTarget(
     val field: KeypadField
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SedutaScreen(
     profile: UserProfile,
@@ -320,6 +323,7 @@ fun SedutaScreen(
 
     val expandedDiaries = remember { mutableStateMapOf<String, Boolean>() }
     val todayNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
+    val fixedNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
 
     val baseExercises = remember(draft.ref, personalSchede) {
         SessionStructureComparator.resolveBaseExercises(draft.ref, personalSchede)
@@ -450,6 +454,7 @@ fun SedutaScreen(
             }
             val isDiaryOpen = preferences.diaryAlwaysOpen || (expandedDiaries[ex.id] ?: false)
             val isTodayNoteVisible = (todayNoteOpen[ex.id] ?: false) || exDraft.todayNote.isNotBlank()
+            val isFixedNoteEditing = fixedNoteOpen[ex.id] ?: false
             val holdTarget = ex.targetSec ?: Regex("^\\d+").find(ex.repsSpec)?.value?.toIntOrNull() ?: 45
             val holdActive = holdExId == ex.id
 
@@ -516,35 +521,76 @@ fun SedutaScreen(
                                     ) {
                                         Text("${exIdx + 1}", color = t.accentSoftFg, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    Text(ex.name, color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text(ex.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(fmtRestLabel(ex.restSec), color = t.muted, fontSize = 12.sp)
-                                    if (!isPt) {
-                                        IconButton(
-                                            onClick = {
-                                                if (draft.exercises.size <= 1) {
-                                                    onMessage("Tieni almeno un esercizio nella seduta.")
-                                                    return@IconButton
+                                if (!isPt) {
+                                    IconButton(
+                                        onClick = {
+                                            if (draft.exercises.size <= 1) {
+                                                onMessage("Tieni almeno un esercizio nella seduta.")
+                                                return@IconButton
+                                            }
+                                            val nextList = draft.exercises.filterIndexed { i, _ -> i != exIdx }
+                                                .mapIndexed { i, item ->
+                                                    if (i == draft.exercises.size - 2) {
+                                                        item.copy(programExercise = item.programExercise.copy(supersetWithNext = false))
+                                                    } else item
                                                 }
-                                                val nextList = draft.exercises.filterIndexed { i, _ -> i != exIdx }
-                                                    .mapIndexed { i, item ->
-                                                        if (i == draft.exercises.size - 2) {
-                                                            item.copy(programExercise = item.programExercise.copy(supersetWithNext = false))
-                                                        } else item
-                                                    }
-                                                onDraftChange(draft.copy(exercises = nextList, structureModified = true))
-                                                structureDismissed = false
-                                            },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Rimuovi", tint = t.err, modifier = Modifier.size(16.dp))
-                                        }
+                                            onDraftChange(draft.copy(exercises = nextList, structureModified = true))
+                                            structureDismissed = false
+                                        },
+                                        modifier = Modifier.size(30.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Delete, contentDescription = "Rimuovi", tint = t.err, modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
 
-                            // Note Level 2: Fixed technical note (read-only Cues PT in Coach)
+                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val liveSets = exDraft.sets.size.coerceAtLeast(1)
+                                val rawSpec = ex.repsSpec.ifBlank { if (ex.isTimed) "${holdTarget}s" else "10" }
+                                val setsRepsLabel = if (rawSpec.contains('/')) {
+                                    "$liveSets serie ($rawSpec)"
+                                } else {
+                                    "$liveSets × $rawSpec"
+                                }
+                                SedutaPrescriptionPill(text = setsRepsLabel, primaryAccent = true)
+
+                                ex.rirTarget?.let { targetRir ->
+                                    val disp = EffortScaleConverter.toDisplayValue(targetRir, preferences.effortScale)
+                                    val formatted = EffortScaleConverter.formatEffortNumber(disp)
+                                    SedutaPrescriptionPill(
+                                        text = "${preferences.effortScale.name} $formatted",
+                                        subtleAccentBorder = true
+                                    )
+                                }
+
+                                if (ex.restSec > 0) {
+                                    SedutaPrescriptionPill(text = "Rec ${fmtRestLabel(ex.restSec)}")
+                                }
+
+                                if (ex.isBodyweight) {
+                                    SedutaPrescriptionPill(text = "BW")
+                                }
+
+                                if (ex.isUnilateral) {
+                                    SedutaPrescriptionPill(text = "Dx/Sx")
+                                }
+
+                                ex.tempo?.takeIf { it.isNotBlank() }?.let { tempo ->
+                                    SedutaPrescriptionPill(text = "Tempo ${tempo.trim()}")
+                                }
+
+                                if (isPt && !ex.ptTargetLabel.isNullOrBlank()) {
+                                    SedutaPrescriptionPill(text = "Target ${ex.ptTargetLabel!!.trim()}", primaryAccent = true)
+                                }
+                            }
+
+                            // Note Level 2: Fixed technical note (read-only Cues PT in Coach; collapsible in Personal)
                             if (isPt) {
                                 if (ex.fixedNote.isNotBlank()) {
                                     Surface(color = t.surface2, shape = RoundedCornerShape(t.inputRadius), modifier = Modifier.fillMaxWidth()) {
@@ -556,29 +602,81 @@ fun SedutaScreen(
                                         )
                                     }
                                 }
-                            } else {
-                                OutlinedTextField(
-                                    value = ex.fixedNote,
-                                    onValueChange = { raw ->
-                                        val nextList = draft.exercises.mapIndexed { i, item ->
-                                            if (i == exIdx) item.copy(programExercise = item.programExercise.copy(fixedNote = raw))
-                                            else item
+                            } else if (isFixedNoteEditing) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(color = t.surface2, shape = RoundedCornerShape(999.dp)) {
+                                            Text(
+                                                text = "Nota fissa esercizio",
+                                                color = t.muted,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
                                         }
-                                        onDraftChange(draft.copy(exercises = nextList))
-                                    },
-                                    label = { Text("Nota fissa", fontSize = 11.sp) },
-                                    singleLine = true,
+                                        Text(
+                                            text = "Chiudi",
+                                            color = t.muted,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = false }
+                                        )
+                                    }
+                                    OutlinedTextField(
+                                        value = ex.fixedNote,
+                                        onValueChange = { raw ->
+                                            val nextList = draft.exercises.mapIndexed { i, item ->
+                                                if (i == exIdx) item.copy(programExercise = item.programExercise.copy(fixedNote = raw))
+                                                else item
+                                            }
+                                            onDraftChange(draft.copy(exercises = nextList))
+                                        },
+                                        placeholder = { Text("Es. Fermo al petto 1s, scapole addotte", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(t.inputRadius),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = t.accent,
+                                            unfocusedBorderColor = t.border,
+                                            focusedTextColor = t.text,
+                                            unfocusedTextColor = t.text,
+                                            focusedContainerColor = t.surface2,
+                                            unfocusedContainerColor = t.surface2
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            } else if (ex.fixedNote.isNotBlank()) {
+                                Surface(
+                                    color = t.surface2,
                                     shape = RoundedCornerShape(t.inputRadius),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = t.accent,
-                                        unfocusedBorderColor = t.border,
-                                        focusedTextColor = t.text,
-                                        unfocusedTextColor = t.text,
-                                        focusedContainerColor = t.surface2,
-                                        unfocusedContainerColor = t.surface2
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                    border = BorderStroke(1.dp, t.border),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(t.inputRadius))
+                                        .clickable { fixedNoteOpen[ex.id] = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Nota fissa: ${ex.fixedNote.trim()}",
+                                            color = t.text,
+                                            fontSize = 12.sp,
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                        )
+                                        Text(
+                                            text = "Modifica",
+                                            color = t.accent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
                             }
 
                             // Inline Chronological Diary (strictly scoped to current Scheda)
@@ -684,26 +782,6 @@ fun SedutaScreen(
                                         }
                                     }
                                 }
-                            }
-
-                            // Target / Schema reference banner (PT target only in Coach mode!)
-                            Surface(
-                                color = if (isPt) t.accentSoft else t.surface2,
-                                shape = RoundedCornerShape(t.inputRadius),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                val labelText = if (isPt && !ex.ptTargetLabel.isNullOrBlank()) {
-                                    ex.ptTargetLabel!!
-                                } else {
-                                    buildSchemaLine(ex, preferences.effortScale)
-                                }
-                                Text(
-                                    text = labelText,
-                                    color = if (isPt) t.accentSoftFg else t.muted,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                                )
                             }
 
                             // Inline Isometric Hold Countdown Stopwatch
@@ -934,7 +1012,7 @@ fun SedutaScreen(
                                 )
                             }
 
-                            // Note Level 3: Per-session exercise note ("Solo oggi" -> saved in Diary!)
+                            // Note Level 3: Per-session exercise note ("Solo oggi" -> saved in Diary!) + optional "+ Nota fissa"
                             HorizontalDivider(color = t.border, thickness = 1.dp)
                             if (isTodayNoteVisible) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -980,15 +1058,39 @@ fun SedutaScreen(
                                         ),
                                         modifier = Modifier.fillMaxWidth()
                                     )
+                                    if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
+                                        Text(
+                                            text = "+ Nota fissa",
+                                            color = t.muted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = true }
+                                        )
+                                    }
                                 }
                             } else {
-                                Text(
-                                    text = "+ Nota solo per oggi",
-                                    color = t.accent,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clickable { todayNoteOpen[ex.id] = true }
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "+ Nota solo per oggi",
+                                        color = t.accent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable { todayNoteOpen[ex.id] = true }
+                                    )
+                                    if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
+                                        Text(
+                                            text = "+ Nota fissa",
+                                            color = t.muted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = true }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1447,13 +1549,31 @@ private fun DiarySummaryLine(
     }
 }
 
-private fun buildSchemaLine(ex: ProgramExercise, scale: EffortScale): String = buildList {
-    add(if (ex.repsSpec.contains('/')) ex.repsSpec else "${ex.setsCount}×${ex.repsSpec}")
-    if (ex.isBodyweight) add("BW")
-    ex.rirTarget?.let {
-        val d = EffortScaleConverter.toDisplayValue(it, scale)
-        add("${scale.name} ${EffortScaleConverter.formatEffortNumber(d)}")
+@Composable
+private fun SedutaPrescriptionPill(
+    text: String,
+    primaryAccent: Boolean = false,
+    subtleAccentBorder: Boolean = false
+) {
+    val t = LocalOmniFitTokens.current
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (primaryAccent) t.accentSoft else t.surface2,
+        border = BorderStroke(
+            width = 1.dp,
+            color = when {
+                primaryAccent -> t.accent.copy(alpha = 0.6f)
+                subtleAccentBorder -> t.accent.copy(alpha = 0.35f)
+                else -> t.border
+            }
+        )
+    ) {
+        Text(
+            text = text,
+            color = if (primaryAccent) t.accentSoftFg else t.text,
+            fontSize = 13.sp,
+            fontWeight = if (primaryAccent) FontWeight.ExtraBold else FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+        )
     }
-    ex.tempo?.takeIf { it.isNotBlank() }?.let { add("Tempo $it") }
-    add("rec ${fmtRestLabel(ex.restSec)}")
-}.joinToString(" · ")
+}
