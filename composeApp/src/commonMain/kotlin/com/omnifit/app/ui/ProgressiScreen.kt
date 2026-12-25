@@ -284,7 +284,7 @@ private fun CompactOneRmRowCard(
                         EffortScaleConverter.toDisplayValue(best.estimate.effectiveRir, effortScale)
                     )
                     Text(
-                        text = "${fmtIt(best.estimate.weightKg, 2)} kg × ${best.estimate.reps} @ ${effortScale.name} $effortDisplay · ${points.size} sed.",
+                        text = "${fmtIt(best.estimate.weightKg, 2)} kg × ${best.estimate.reps} @ ${effortScale.name} $effortDisplay",
                         color = t.muted,
                         fontSize = 11.sp,
                         maxLines = 1,

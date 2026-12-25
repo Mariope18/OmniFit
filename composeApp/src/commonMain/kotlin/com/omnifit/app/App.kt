@@ -219,11 +219,13 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                 ActiveExerciseDraft(
                     programExercise = pe,
                     sets = hints.mapIndexed { idx, h ->
+                        val preselectedRir = pe.rirTarget ?: h.rir ?: 2.0
                         ActiveSetDraft(
                             setNumber = idx + 1,
+                            rir = preselectedRir,
                             prevWeightKg = h.weightKg,
                             prevReps = h.reps,
-                            prevRir = h.rir
+                            prevRir = h.rir ?: pe.rirTarget
                         )
                     }
                 )
@@ -528,9 +530,12 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         logs = logs,
                                         onDraftChange = { updated -> scope.launch { deps.settings.saveActiveSessionDraft(updated) } },
                                         onPersistStructureToBase = { d ->
-                                            val updatedExercises = d.exercises.map { exDraft ->
-                                                exDraft.programExercise.copy(setsCount = exDraft.sets.size)
-                                            }
+                                            val updatedExercises = MesocycleGenerator.normalizeExercises(
+                                                exercises = d.exercises.map { exDraft ->
+                                                    exDraft.programExercise.copy(setsCount = exDraft.sets.size)
+                                                },
+                                                isDeload = false
+                                            )
                                             scope.launch {
                                                 when (d.ref.kind) {
                                                     ActiveWorkoutKind.SINGLE -> {
@@ -580,7 +585,12 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                         ex.copy(
                                                             todayNote = "",
                                                             sets = ex.sets.map { s ->
-                                                                s.copy(weightKg = null, reps = null, rir = null, completed = false)
+                                                                s.copy(
+                                                                    weightKg = null,
+                                                                    reps = null,
+                                                                    rir = ex.programExercise.rirTarget ?: s.prevRir ?: 2.0,
+                                                                    completed = false
+                                                                )
                                                             }
                                                         )
                                                     }
