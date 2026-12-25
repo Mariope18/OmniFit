@@ -323,7 +323,6 @@ fun SedutaScreen(
 
     val expandedDiaries = remember { mutableStateMapOf<String, Boolean>() }
     val todayNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
-    val fixedNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
 
     val baseExercises = remember(draft.ref, personalSchede) {
         SessionStructureComparator.resolveBaseExercises(draft.ref, personalSchede)
@@ -454,7 +453,6 @@ fun SedutaScreen(
             }
             val isDiaryOpen = preferences.diaryAlwaysOpen || (expandedDiaries[ex.id] ?: false)
             val isTodayNoteVisible = (todayNoteOpen[ex.id] ?: false) || exDraft.todayNote.isNotBlank()
-            val isFixedNoteEditing = fixedNoteOpen[ex.id] ?: false
             val holdTarget = ex.targetSec ?: Regex("^\\d+").find(ex.repsSpec)?.value?.toIntOrNull() ?: 45
             val holdActive = holdExId == ex.id
 
@@ -546,7 +544,7 @@ fun SedutaScreen(
                                 }
                             }
 
-                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target, + Nota fissa)
+                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -590,142 +588,33 @@ fun SedutaScreen(
                                 if (isPt && !ex.ptTargetLabel.isNullOrBlank()) {
                                     SedutaPrescriptionPill(text = "Target ${ex.ptTargetLabel!!.trim()}", primaryAccent = true)
                                 }
-
-                                if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable { fixedNoteOpen[ex.id] = true },
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = t.surface2,
-                                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
-                                    ) {
-                                        Text(
-                                            text = "+ Nota fissa",
-                                            color = t.accent,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
                             }
 
-                            // Note Level 2: Fixed technical note (prominent right below prescription pills)
-                            if (isPt) {
-                                if (ex.fixedNote.isNotBlank()) {
-                                    Surface(
-                                        color = t.accentSoft.copy(alpha = 0.45f),
-                                        shape = RoundedCornerShape(t.inputRadius),
-                                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "NOTA FISSA COACH",
-                                                color = t.accent,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.6.sp
-                                            )
-                                            Text(
-                                                text = ex.fixedNote.trim(),
-                                                color = t.text,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                lineHeight = 18.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            } else if (isFixedNoteEditing) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Surface(color = t.surface2, shape = RoundedCornerShape(999.dp)) {
-                                            Text(
-                                                text = "Nota fissa esercizio",
-                                                color = t.muted,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                        Text(
-                                            text = "Chiudi",
-                                            color = t.muted,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = false }
-                                        )
-                                    }
-                                    OutlinedTextField(
-                                        value = ex.fixedNote,
-                                        onValueChange = { raw ->
-                                            val nextList = draft.exercises.mapIndexed { i, item ->
-                                                if (i == exIdx) item.copy(programExercise = item.programExercise.copy(fixedNote = raw))
-                                                else item
-                                            }
-                                            onDraftChange(draft.copy(exercises = nextList))
-                                        },
-                                        placeholder = { Text("Es. Fermo al petto 1s, scapole addotte", fontSize = 12.sp) },
-                                        singleLine = true,
-                                        shape = RoundedCornerShape(t.inputRadius),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = t.accent,
-                                            unfocusedBorderColor = t.border,
-                                            focusedTextColor = t.text,
-                                            unfocusedTextColor = t.text,
-                                            focusedContainerColor = t.surface2,
-                                            unfocusedContainerColor = t.surface2
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                            } else if (ex.fixedNote.isNotBlank()) {
+                            // Note Level 2: Fixed technical note (read-only during the session; edit it from Modifica Scheda)
+                            if (ex.fixedNote.isNotBlank()) {
                                 Surface(
                                     color = t.accentSoft.copy(alpha = 0.45f),
                                     shape = RoundedCornerShape(t.inputRadius),
                                     border = BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(t.inputRadius))
-                                        .clickable { fixedNoteOpen[ex.id] = true }
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
+                                    Column(
                                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = "NOTA FISSA",
-                                                color = t.accent,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.6.sp
-                                            )
-                                            Text(
-                                                text = ex.fixedNote.trim(),
-                                                color = t.text,
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                lineHeight = 18.sp
-                                            )
-                                        }
                                         Text(
-                                            text = "Modifica",
+                                            text = if (isPt) "NOTA FISSA COACH" else "NOTA FISSA",
                                             color = t.accent,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.6.sp
+                                        )
+                                        Text(
+                                            text = ex.fixedNote.trim(),
+                                            color = t.text,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 18.sp
                                         )
                                     }
                                 }

@@ -611,37 +611,8 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         catalog = catalog,
                                         logs = logs,
                                         onDraftChange = { updated ->
-                                            val fixedNotesChanged = visibleDraft?.exercises?.map { it.programExercise.fixedNote } !=
-                                                updated.exercises.map { it.programExercise.fixedNote }
                                             scope.launch {
                                                 deps.settings.saveActiveSessionDraft(updated)
-                                                if (fixedNotesChanged && updated.source == WorkoutSource.PERSONAL) {
-                                                    val mesoId = updated.ref.mesocycleId
-                                                    val singleId = updated.ref.singleTemplateId
-                                                    if (mesoId != null) {
-                                                        val scheda = personalSchede.firstOrNull { it.id == mesoId }
-                                                        if (scheda != null) {
-                                                            ActiveDraftProgramSyncer
-                                                                .applyDraftFixedNotesToMesocycle(updated, scheda)
-                                                                ?.let { deps.repository.upsertMesocycle(it) }
-                                                        }
-                                                    } else if (singleId != null) {
-                                                        val tpl = personalTemplates.firstOrNull { it.id == singleId }
-                                                        if (tpl != null) {
-                                                            val notesById = updated.exercises.associate { it.programExercise.id to it.programExercise.fixedNote }
-                                                            val notesByKey = updated.exercises.associate {
-                                                                (it.programExercise.catalogId ?: it.programExercise.name.trim().lowercase()) to it.programExercise.fixedNote
-                                                            }
-                                                            val nextEx = tpl.exercises.map { ex ->
-                                                                val nextNote = notesById[ex.id] ?: notesByKey[ex.catalogId ?: ex.name.trim().lowercase()]
-                                                                if (nextNote != null && nextNote != ex.fixedNote) ex.copy(fixedNote = nextNote) else ex
-                                                            }
-                                                            if (nextEx != tpl.exercises) {
-                                                                deps.repository.upsertTemplate(tpl.copy(exercises = nextEx))
-                                                            }
-                                                        }
-                                                    }
-                                                }
                                             }
                                         },
                                         onPersistStructureToBase = { d ->
@@ -683,19 +654,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         },
                                         onFinishAndSave = { log ->
                                             restTimerController.skip()
-                                            val finishingDraft = visibleDraft
                                             scope.launch {
-                                                if (finishingDraft != null && finishingDraft.source == WorkoutSource.PERSONAL) {
-                                                    val mesoId = finishingDraft.ref.mesocycleId
-                                                    if (mesoId != null) {
-                                                        val scheda = personalSchede.firstOrNull { it.id == mesoId }
-                                                        if (scheda != null) {
-                                                            ActiveDraftProgramSyncer
-                                                                .applyDraftFixedNotesToMesocycle(finishingDraft, scheda)
-                                                                ?.let { deps.repository.upsertMesocycle(it) }
-                                                        }
-                                                    }
-                                                }
                                                 deps.repository.upsertLog(log)
                                                 deps.settings.saveActiveSessionDraft(null)
                                             }
