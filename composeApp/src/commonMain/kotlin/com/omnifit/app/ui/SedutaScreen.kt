@@ -546,7 +546,7 @@ fun SedutaScreen(
                                 }
                             }
 
-                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target)
+                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target, + Nota fissa)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -560,14 +560,16 @@ fun SedutaScreen(
                                 }
                                 SedutaPrescriptionPill(text = setsRepsLabel, primaryAccent = true)
 
-                                ex.rirTarget?.let { targetRir ->
-                                    val disp = EffortScaleConverter.toDisplayValue(targetRir, preferences.effortScale)
-                                    val formatted = EffortScaleConverter.formatEffortNumber(disp)
-                                    SedutaPrescriptionPill(
-                                        text = "${preferences.effortScale.name} $formatted",
-                                        subtleAccentBorder = true
-                                    )
-                                }
+                                val effectiveTargetRir = ex.rirTarget
+                                    ?: exDraft.sets.firstOrNull()?.prevRir
+                                    ?: exDraft.sets.firstOrNull()?.rir
+                                    ?: 2.0
+                                val dispEffort = EffortScaleConverter.toDisplayValue(effectiveTargetRir, preferences.effortScale)
+                                val formattedEffort = EffortScaleConverter.formatEffortNumber(dispEffort)
+                                SedutaPrescriptionPill(
+                                    text = "${preferences.effortScale.name} $formattedEffort",
+                                    subtleAccentBorder = true
+                                )
 
                                 if (ex.restSec > 0) {
                                     SedutaPrescriptionPill(text = "Rec ${fmtRestLabel(ex.restSec)}")
@@ -588,18 +590,55 @@ fun SedutaScreen(
                                 if (isPt && !ex.ptTargetLabel.isNullOrBlank()) {
                                     SedutaPrescriptionPill(text = "Target ${ex.ptTargetLabel!!.trim()}", primaryAccent = true)
                                 }
+
+                                if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { fixedNoteOpen[ex.id] = true },
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = t.surface2,
+                                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
+                                    ) {
+                                        Text(
+                                            text = "+ Nota fissa",
+                                            color = t.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
                             }
 
-                            // Note Level 2: Fixed technical note (read-only Cues PT in Coach; collapsible in Personal)
+                            // Note Level 2: Fixed technical note (prominent right below prescription pills)
                             if (isPt) {
                                 if (ex.fixedNote.isNotBlank()) {
-                                    Surface(color = t.surface2, shape = RoundedCornerShape(t.inputRadius), modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = "Cues PT · fissa: ${ex.fixedNote}",
-                                            color = t.text,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                        )
+                                    Surface(
+                                        color = t.accentSoft.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(t.inputRadius),
+                                        border = BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "NOTA FISSA COACH",
+                                                color = t.accent,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.6.sp
+                                            )
+                                            Text(
+                                                text = ex.fixedNote.trim(),
+                                                color = t.text,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 18.sp
+                                            )
+                                        }
                                     }
                                 }
                             } else if (isFixedNoteEditing) {
@@ -650,25 +689,38 @@ fun SedutaScreen(
                                 }
                             } else if (ex.fixedNote.isNotBlank()) {
                                 Surface(
-                                    color = t.surface2,
+                                    color = t.accentSoft.copy(alpha = 0.45f),
                                     shape = RoundedCornerShape(t.inputRadius),
-                                    border = BorderStroke(1.dp, t.border),
+                                    border = BorderStroke(1.dp, t.accent.copy(alpha = 0.55f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(t.inputRadius))
                                         .clickable { fixedNoteOpen[ex.id] = true }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "Nota fissa: ${ex.fixedNote.trim()}",
-                                            color = t.text,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "NOTA FISSA",
+                                                color = t.accent,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.6.sp
+                                            )
+                                            Text(
+                                                text = ex.fixedNote.trim(),
+                                                color = t.text,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 18.sp
+                                            )
+                                        }
                                         Text(
                                             text = "Modifica",
                                             color = t.accent,
@@ -1012,7 +1064,7 @@ fun SedutaScreen(
                                 )
                             }
 
-                            // Note Level 3: Per-session exercise note ("Solo oggi" -> saved in Diary!) + optional "+ Nota fissa"
+                            // Note Level 3: Per-session exercise note ("Solo oggi" -> saved in Diary!)
                             HorizontalDivider(color = t.border, thickness = 1.dp)
                             if (isTodayNoteVisible) {
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1058,39 +1110,15 @@ fun SedutaScreen(
                                         ),
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
-                                        Text(
-                                            text = "+ Nota fissa",
-                                            color = t.muted,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = true }
-                                        )
-                                    }
                                 }
                             } else {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "+ Nota solo per oggi",
-                                        color = t.accent,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable { todayNoteOpen[ex.id] = true }
-                                    )
-                                    if (!isPt && ex.fixedNote.isBlank() && !isFixedNoteEditing) {
-                                        Text(
-                                            text = "+ Nota fissa",
-                                            color = t.muted,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.clickable { fixedNoteOpen[ex.id] = true }
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "+ Nota solo per oggi",
+                                    color = t.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable { todayNoteOpen[ex.id] = true }
+                                )
                             }
                         }
                     }
@@ -1560,10 +1588,10 @@ private fun SedutaPrescriptionPill(
         shape = RoundedCornerShape(999.dp),
         color = if (primaryAccent) t.accentSoft else t.surface2,
         border = BorderStroke(
-            width = 1.dp,
+            width = if (primaryAccent || subtleAccentBorder) 1.5.dp else 1.dp,
             color = when {
-                primaryAccent -> t.accent.copy(alpha = 0.6f)
-                subtleAccentBorder -> t.accent.copy(alpha = 0.35f)
+                primaryAccent -> t.accent.copy(alpha = 0.7f)
+                subtleAccentBorder -> t.accent.copy(alpha = 0.55f)
                 else -> t.border
             }
         )
