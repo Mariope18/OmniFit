@@ -41,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -248,10 +250,20 @@ private fun PersonalOggiContent(
     val t = LocalOmniFitTokens.current
     val hasAnySchede = personalSchede.isNotEmpty()
 
-    // 1. Header
-    Column {
-        Text("Spazio personale · piani separati", color = t.muted, fontSize = 12.sp)
-        Text("Home", color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+    // 1. Header (date + greeting + Home)
+    val tz = TimeZone.currentSystemDefault()
+    val todayDate = Clock.System.now().toLocalDateTime(tz).date
+    val weekdayIt = listOf("Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom").getOrElse(todayDate.dayOfWeek.ordinal) { "" }
+    val monthIt = listOf("Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic").getOrElse(todayDate.monthNumber - 1) { "" }
+    val greetingSuffix = profile.displayName.trim().takeIf { it.isNotBlank() }?.let { " · Ciao $it" } ?: ""
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = "$weekdayIt ${todayDate.dayOfMonth} $monthIt$greetingSuffix",
+            color = t.muted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium
+        )
+        Text("Home", color = t.text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
     }
 
     // 2. First Card: Ritmo Settimana
@@ -268,19 +280,48 @@ private fun PersonalOggiContent(
             )
         }
         else -> {
-            OmniFitCard(tonal = true) {
-                OmniFitSectionLabel("Scheda attiva")
-                Text("Nessuna scheda attiva", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = if (hasAnySchede) {
-                        "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
-                    } else {
-                        "Premi il tasto + accanto a \"Le tue schede\" qui sotto per creare la tua prima scheda: diventerà subito attiva."
-                    },
-                    color = t.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(t.cardRadius),
+                colors = CardDefaults.cardColors(containerColor = t.surface),
+                border = BorderStroke(1.dp, t.accent.copy(alpha = 0.35f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    t.accent.copy(alpha = 0.12f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OmniFitSectionLabel("Scheda attiva")
+                    Text("Nessuna scheda attiva", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (hasAnySchede) {
+                            "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla subito pronta."
+                        } else {
+                            "Crea la tua prima scheda (libera o a settimane): diventerà subito attiva e pronta per allenarti."
+                        },
+                        color = t.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    if (!hasAnySchede) {
+                        OmniFitPillButton(
+                            text = "+ Crea prima scheda",
+                            onClick = onNewScheda,
+                            primary = true,
+                            modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -310,7 +351,7 @@ private fun PersonalOggiContent(
         }
     }
 
-    // 4. Le tue schede (Header with Search + circular "+" button always available)
+    // 4. Le tue schede (Header with Search + bright lime circular "+" button always available)
     var searchOpenManual by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedSchedaId by remember { mutableStateOf<String?>(null) }
@@ -332,7 +373,7 @@ private fun PersonalOggiContent(
                 if (hasAnySchede) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
                             .background(if (showSearch) t.accentSoft else t.surface2)
                             .border(1.dp, if (showSearch) t.accent.copy(alpha = 0.5f) else t.border, CircleShape)
@@ -350,24 +391,23 @@ private fun PersonalOggiContent(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Cerca schede",
                             tint = if (showSearch) t.accentSoftFg else t.muted,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
-                        .background(t.accentSoft)
-                        .border(1.dp, t.accent.copy(alpha = 0.65f), CircleShape)
+                        .background(t.accent)
                         .clickable(onClick = onNewScheda),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Nuova scheda",
-                        tint = t.accentSoftFg,
-                        modifier = Modifier.size(18.dp)
+                        tint = t.accentFg,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -577,7 +617,17 @@ private fun ActiveSchedaHeroCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            t.accent.copy(alpha = 0.14f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Row 1: Compact header + single "Vedi" button
@@ -895,9 +945,15 @@ private fun WeeklyRhythmCard(
     val today = Clock.System.now().toLocalDateTime(tz).date
     val dayOfWeekIndex = today.dayOfWeek.ordinal // 0 = Monday .. 6 = Sunday
     val monday = today.minus(dayOfWeekIndex, DateTimeUnit.DAY)
+    val weekDates = (0..6).map { offset -> monday.minus(-offset, DateTimeUnit.DAY) }
+    val weekDateSet = weekDates.toSet()
+
     val trainedDates = logs.map {
         Instant.fromEpochMilliseconds(it.completedAtEpochMs).toLocalDateTime(tz).date
     }.toSet()
+    val sessionsThisWeek = logs.count {
+        Instant.fromEpochMilliseconds(it.completedAtEpochMs).toLocalDateTime(tz).date in weekDateSet
+    }
     val labels = listOf("L", "M", "M", "G", "V", "S", "D")
 
     OmniFitCard {
@@ -907,43 +963,75 @@ private fun WeeklyRhythmCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             OmniFitSectionLabel("Ritmo settimana")
-            Text(
-                text = if (autoSyncCalendar) "Sync attivo (M5)" else "Offline",
-                color = if (autoSyncCalendar) t.ok else t.muted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Surface(
+                color = if (sessionsThisWeek > 0) t.accentSoft else t.surface2,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (sessionsThisWeek > 0) t.accent.copy(alpha = 0.5f) else t.border
+                )
+            ) {
+                val sedutaWord = if (sessionsThisWeek == 1) "seduta" else "sedute"
+                Text(
+                    text = "$sessionsThisWeek $sedutaWord",
+                    color = if (sessionsThisWeek > 0) t.accentSoftFg else t.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             labels.forEachIndexed { offset, letter ->
-                val date = monday.minus(-offset, DateTimeUnit.DAY)
+                val date = weekDates[offset]
                 val isDone = date in trainedDates
                 val isToday = date == today
+                val isFuture = offset > dayOfWeekIndex
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(letter, color = t.muted, fontSize = 11.sp)
+                    Text(
+                        text = letter,
+                        color = if (isToday) t.accent else t.muted,
+                        fontSize = 11.sp,
+                        fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium
+                    )
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(34.dp)
                             .clip(CircleShape)
-                            .background(if (isDone) t.accent else t.surface2)
+                            .background(
+                                when {
+                                    isDone -> t.accent
+                                    isToday -> t.accentSoft
+                                    else -> t.surface2
+                                }
+                            )
                             .border(
-                                width = if (isToday && !isDone) 2.dp else 0.dp,
-                                color = if (isToday && !isDone) t.accent else t.surface2,
+                                width = if (isToday && !isDone) 2.dp else 1.dp,
+                                color = when {
+                                    isDone -> t.accent
+                                    isToday -> t.accent
+                                    else -> t.border
+                                },
                                 shape = CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isDone) "✓" else if (isToday) "•" else "",
-                            color = if (isDone) t.accentFg else t.text,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            text = if (isDone) "✓" else "${date.dayOfMonth}",
+                            color = when {
+                                isDone -> t.accentFg
+                                isToday -> t.accentSoftFg
+                                isFuture -> t.muted.copy(alpha = 0.65f)
+                                else -> t.muted
+                            },
+                            fontSize = if (isDone) 14.sp else 12.sp,
+                            fontWeight = if (isDone || isToday) FontWeight.ExtraBold else FontWeight.SemiBold
                         )
                     }
                 }
