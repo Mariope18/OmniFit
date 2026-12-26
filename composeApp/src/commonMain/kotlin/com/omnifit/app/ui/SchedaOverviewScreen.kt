@@ -287,42 +287,30 @@ fun SchedaOverviewScreen(
                 color = t.surface2,
                 border = BorderStroke(1.dp, t.border)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f).padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "${displayedDays.size} $giornataWord · $totalExercises esercizi · $totalSets serie",
-                            color = t.text,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        val hintText = when {
-                            displayedWeek?.isDeload == true -> "Settimana di scarico (-1 serie)"
-                            isDisplayedWeekCustomized -> "★ Settimana personalizzata"
-                            else -> null
-                        }
-                        if (hintText != null) {
-                            Text(
-                                text = hintText,
-                                color = t.muted,
-                                fontSize = 11.sp
-                            )
-                        }
-                    }
-                    OmniFitPillButton(
-                        text = "Copia testo",
-                        onClick = ::copySchedaView,
-                        primary = false,
-                        soft = true
+                    Text(
+                        text = "${displayedDays.size} $giornataWord · $totalExercises esercizi · $totalSets serie",
+                        color = t.text,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
+                    val hintText = when {
+                        displayedWeek?.isDeload == true -> "Settimana di scarico (-1 serie)"
+                        isDisplayedWeekCustomized -> "★ Settimana personalizzata"
+                        else -> null
+                    }
+                    if (hintText != null) {
+                        Text(
+                            text = hintText,
+                            color = t.muted,
+                            fontSize = 11.sp
+                        )
+                    }
                 }
             }
 
@@ -530,7 +518,7 @@ private fun SchedaOverviewExerciseItem(
                 } else {
                     "${exercise.setsCount} × $spec"
                 }
-                OverviewPrescriptionPill(text = setsReps, accent = true)
+                OverviewPrescriptionPill(text = setsReps)
 
                 exercise.rirTarget?.let { rir ->
                     val displayVal = EffortScaleConverter.toDisplayValue(rir, effortScale)
@@ -684,24 +672,12 @@ private fun SchedaHistoryTabContent(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OmniFitPillButton(
-                text = "Copia testo",
-                onClick = onCopyReport,
-                primary = false,
-                soft = true,
-                modifier = Modifier.weight(1f)
-            )
-            OmniFitPillButton(
-                text = "Stampa / PDF",
-                onClick = onPrintPdf,
-                primary = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        OmniFitPillButton(
+            text = "Stampa / PDF",
+            onClick = onPrintPdf,
+            primary = true,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 
     // Sub-view Switcher: Per seduta vs Per esercizio
