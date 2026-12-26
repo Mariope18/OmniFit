@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
-    OGGI("Oggi", Icons.Rounded.Home),
+    OGGI("Home", Icons.Rounded.Home),
     SEDUTA("Seduta", Icons.Rounded.FitnessCenter),
     PROGRESSI("Progressi", Icons.AutoMirrored.Rounded.TrendingUp),
     MISURE("Misure", Icons.Rounded.Straighten)
