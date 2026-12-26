@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -79,11 +82,6 @@ class WorkoutEditorHandle(
     val commitPendingKeep: () -> List<ProgramExercise>
 )
 
-private const val DEFAULT_KEEP_SAMPLE = """Panca manubri 4x8-10 RIR 2 3-1-1-0 rec 2' - fermo al petto
-+ Rematore manubrio 3x10 rec 90s
-Alzate laterali 3x12-15 rec 60s
-Plank 3x45s rec 60s - bacino neutro"""
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WorkoutExerciseEditor(
@@ -106,10 +104,11 @@ fun WorkoutExerciseEditor(
     var keepText by remember {
         mutableStateOf(
             if (exercises.isNotEmpty()) KeepWorkoutParser.serializeToKeepText(exercises, effortScale)
-            else DEFAULT_KEEP_SAMPLE
+            else ""
         )
     }
-    var keepDirty by remember { mutableStateOf(exercises.isEmpty()) }
+    var keepDirty by remember { mutableStateOf(false) }
+    var showKeepGuide by remember { mutableStateOf(false) }
 
     var showCatalog by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
@@ -191,9 +190,9 @@ fun WorkoutExerciseEditor(
                     keepText = if (exercises.isNotEmpty()) {
                         KeepWorkoutParser.serializeToKeepText(exercises, effortScale)
                     } else {
-                        DEFAULT_KEEP_SAMPLE
+                        ""
                     }
-                    keepDirty = exercises.isEmpty()
+                    keepDirty = false
                     mode = ExerciseEditorMode.KEEP
                 } else {
                     commitKeepTextToExercises(registerNewInCatalog = true)
@@ -206,18 +205,58 @@ fun WorkoutExerciseEditor(
             val parsedPreview = remember(keepText, catalog) {
                 KeepWorkoutParser.parseKeepText(keepText, catalog)
             }
-            Text(
-                text = "Scrivi o incolla come su Keep: riconosce rec (2' / 60s), RIR/RPE, tempo (3-1-1-0), range (8-10), piramidali (12/10/8), MAX, BW, secondi (45s) e Superset (SS: o + a inizio riga). Pesi opzionali usati solo come riferimento tenue.",
-                color = t.muted,
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Un esercizio per riga",
+                    color = t.muted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { showKeepGuide = true },
+                    shape = RoundedCornerShape(999.dp),
+                    color = t.surface2,
+                    border = BorderStroke(1.dp, t.border)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = "Come scrivere la scheda",
+                            tint = t.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Come scrivere",
+                            color = t.text,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = keepText,
                 onValueChange = {
                     keepText = it
                     keepDirty = true
+                },
+                placeholder = {
+                    Text(
+                        text = "Scrivi o incolla qui i tuoi esercizi...",
+                        color = t.muted.copy(alpha = 0.7f),
+                        fontSize = 13.sp
+                    )
                 },
                 minLines = 6,
                 maxLines = 12,
@@ -245,6 +284,7 @@ fun WorkoutExerciseEditor(
                         onMessage("Testo copiato per Keep / WhatsApp!")
                     },
                     primary = false,
+                    enabled = keepText.isNotBlank(),
                     modifier = Modifier.weight(1f)
                 )
                 OmniFitPillButton(
@@ -1095,6 +1135,78 @@ fun WorkoutExerciseEditor(
                 }
             }
         }
+    }
+
+    if (showKeepGuide) {
+        AlertDialog(
+            onDismissRequest = { showKeepGuide = false },
+            containerColor = t.surface,
+            title = {
+                Text(
+                    text = "Come scrivere la scheda",
+                    color = t.text,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Scrivi un esercizio per riga. OmniFit riconosce automaticamente:",
+                        color = t.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    Text(
+                        text = "• Serie × ripetizioni: 4x8, 3x8-10, 12/10/8, 3xMAX, 3x45s\n" +
+                            "• Sforzo: RIR 2 oppure RPE 8\n" +
+                            "• Recupero: rec 90s oppure rec 2'\n" +
+                            "• Tempo esecuzione: 3-1-1-0\n" +
+                            "• Corpo libero: BW\n" +
+                            "• Superset: inizia la riga successiva con + oppure SS:\n" +
+                            "• Nota fissa: aggiungi - testo nota alla fine",
+                        color = t.text,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    )
+                    Surface(
+                        color = t.surface2,
+                        shape = RoundedCornerShape(t.inputRadius),
+                        border = BorderStroke(1.dp, t.border),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "ESEMPIO",
+                                color = t.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.6.sp
+                            )
+                            Text(
+                                text = "Panca manubri 4x8-10 RIR 2 rec 2' - fermo al petto\n" +
+                                    "+ Rematore manubrio 3x10 rec 90s\n" +
+                                    "Plank 3x45s rec 60s - bacino neutro",
+                                color = t.text,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showKeepGuide = false }) {
+                    Text("Ho capito", color = t.accent, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 
