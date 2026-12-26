@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -199,14 +200,18 @@ fun OggiScreen(
                 }
                 Text(lcaStatus.rule, color = t.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
+            // 7-day weekly rhythm strip from REAL SQLite logs (Coach mode)
+            WeeklyRhythmCard(logs = logs, autoSyncCalendar = preferences.autoSyncCalendar)
         } else {
-            // PERSONAL MODE — Unified Scheda Attiva + Single Compact Archive
+            // PERSONAL MODE — Home: Ritmo Settimana -> Scheda Attiva -> Le tue schede (+ & Cerca)
             PersonalOggiContent(
                 profile = profile,
                 personalSchede = personalSchede,
                 coachMesocycles = coachMesocycles,
                 coachTemplates = coachTemplates,
                 resolvedActiveProgram = resolvedActiveProgram,
+                logs = logs,
+                autoSyncCalendar = preferences.autoSyncCalendar,
                 onSetActiveProgram = onSetActiveProgram,
                 onNewScheda = onNewScheda,
                 onViewScheda = onViewScheda,
@@ -218,9 +223,6 @@ fun OggiScreen(
                 onCloneCoachToPersonal = onCloneCoachToPersonal
             )
         }
-
-        // 7-day weekly rhythm strip from REAL SQLite logs
-        WeeklyRhythmCard(logs = logs, autoSyncCalendar = preferences.autoSyncCalendar)
     }
 }
 
@@ -231,6 +233,8 @@ private fun PersonalOggiContent(
     coachMesocycles: List<Mesocycle>,
     coachTemplates: List<WorkoutDayTemplate>,
     resolvedActiveProgram: ResolvedActiveProgram?,
+    logs: List<WorkoutSessionLog>,
+    autoSyncCalendar: Boolean,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
     onNewScheda: () -> Unit,
     onViewScheda: (Mesocycle) -> Unit,
@@ -244,18 +248,42 @@ private fun PersonalOggiContent(
     val t = LocalOmniFitTokens.current
     val hasAnySchede = personalSchede.isNotEmpty()
 
-    // 1. Header & single unified creation button
+    // 1. Header
     Column {
         Text("Spazio personale · piani separati", color = t.muted, fontSize = 12.sp)
-        Text("Oggi", color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Home", color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
     }
 
-    OmniFitPillButton(
-        text = "+ Nuova Scheda",
-        onClick = onNewScheda,
-        primary = true,
-        modifier = Modifier.fillMaxWidth()
-    )
+    // 2. First Card: Ritmo Settimana
+    WeeklyRhythmCard(logs = logs, autoSyncCalendar = autoSyncCalendar)
+
+    // 3. Second Card: Scheda Attiva
+    when (resolvedActiveProgram) {
+        is ResolvedActiveProgram.ActiveMesocycle -> {
+            ActiveSchedaHeroCard(
+                active = resolvedActiveProgram,
+                onSelectWeek = { wk -> onSelectSchedaWeek(resolvedActiveProgram.mesocycle, wk) },
+                onViewScheda = { onViewScheda(resolvedActiveProgram.mesocycle) },
+                onOpenDay = { wk, d -> onOpenSchedaDay(resolvedActiveProgram.mesocycle, wk, d) }
+            )
+        }
+        else -> {
+            OmniFitCard(tonal = true) {
+                OmniFitSectionLabel("Scheda attiva")
+                Text("Nessuna scheda attiva", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (hasAnySchede) {
+                        "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
+                    } else {
+                        "Premi il tasto + accanto a \"Le tue schede\" qui sotto per creare la tua prima scheda: diventerà subito attiva."
+                    },
+                    color = t.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
 
     if (profile.coachEnabled && (coachMesocycles.isNotEmpty() || coachTemplates.isNotEmpty())) {
         Surface(
@@ -282,75 +310,70 @@ private fun PersonalOggiContent(
         }
     }
 
-    // 2. Top "Scheda Attiva" Card
-    when (resolvedActiveProgram) {
-        is ResolvedActiveProgram.ActiveMesocycle -> {
-            ActiveSchedaHeroCard(
-                active = resolvedActiveProgram,
-                onSelectWeek = { wk -> onSelectSchedaWeek(resolvedActiveProgram.mesocycle, wk) },
-                onViewScheda = { onViewScheda(resolvedActiveProgram.mesocycle) },
-                onOpenDay = { wk, d -> onOpenSchedaDay(resolvedActiveProgram.mesocycle, wk, d) }
-            )
-        }
-        else -> {
-            OmniFitCard(tonal = true) {
-                OmniFitSectionLabel("Scheda attiva")
-                Text("Nessuna scheda attiva", color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    text = if (hasAnySchede) {
-                        "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla sempre pronta qui e nel tab Seduta."
-                    } else {
-                        "Premi \"+ Nuova Scheda\" qui sopra per creare la tua prima scheda (libera o a settimane): diventerà subito attiva."
-                    },
-                    color = t.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
-        }
-    }
+    // 4. Le tue schede (Header with Search + circular "+" button always available)
+    var searchOpenManual by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var expandedSchedaId by remember { mutableStateOf<String?>(null) }
 
-    // 3. Unified Compact Archive (Single List + Smart Search + 1-Line Expandable Rows)
-    if (hasAnySchede) {
-        var searchOpenManual by remember { mutableStateOf(false) }
-        var searchQuery by remember { mutableStateOf("") }
-        var expandedSchedaId by remember { mutableStateOf<String?>(null) }
+    val showSearch = hasAnySchede && (searchOpenManual || personalSchede.size >= 5 || searchQuery.isNotBlank())
+    val activeSchedaId = (resolvedActiveProgram as? ResolvedActiveProgram.ActiveMesocycle)?.mesocycle?.id
 
-        val showSearch = searchOpenManual || personalSchede.size >= 5 || searchQuery.isNotBlank()
-        val activeSchedaId = (resolvedActiveProgram as? ResolvedActiveProgram.ActiveMesocycle)?.mesocycle?.id
-
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OmniFitSectionLabel("Le tue schede (${personalSchede.size})")
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OmniFitSectionLabel("Le tue schede (${personalSchede.size})")
+                if (hasAnySchede) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (showSearch) t.accentSoft else t.surface2)
+                            .border(1.dp, if (showSearch) t.accent.copy(alpha = 0.5f) else t.border, CircleShape)
+                            .clickable {
+                                if (showSearch && searchQuery.isNotBlank()) {
+                                    searchQuery = ""
+                                    searchOpenManual = false
+                                } else {
+                                    searchOpenManual = !searchOpenManual
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Cerca schede",
+                            tint = if (showSearch) t.accentSoftFg else t.muted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(32.dp)
                         .clip(CircleShape)
-                        .background(if (showSearch) t.accentSoft else t.surface2)
-                        .border(1.dp, if (showSearch) t.accent.copy(alpha = 0.5f) else t.border, CircleShape)
-                        .clickable {
-                            if (showSearch && searchQuery.isNotBlank()) {
-                                searchQuery = ""
-                                searchOpenManual = false
-                            } else {
-                                searchOpenManual = !searchOpenManual
-                            }
-                        },
+                        .background(t.accentSoft)
+                        .border(1.dp, t.accent.copy(alpha = 0.65f), CircleShape)
+                        .clickable(onClick = onNewScheda),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Cerca schede",
-                        tint = if (showSearch) t.accentSoftFg else t.muted,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Nuova scheda",
+                        tint = t.accentSoftFg,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
+        }
 
+        if (hasAnySchede) {
             AnimatedVisibility(visible = showSearch) {
                 OutlinedTextField(
                     value = searchQuery,

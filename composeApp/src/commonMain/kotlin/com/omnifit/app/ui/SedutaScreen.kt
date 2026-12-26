@@ -243,7 +243,7 @@ fun SedutaScreen(
                     }
 
                     OmniFitPillButton(
-                        text = "Cambia scheda in Oggi",
+                        text = "Cambia scheda in Home",
                         onClick = onGoToOggi,
                         primary = false,
                         modifier = Modifier.fillMaxWidth()
@@ -275,9 +275,9 @@ fun SedutaScreen(
                 Text("Nessuna seduta attiva", color = t.text, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                 Text(
                     text = when {
-                        isCoachMode -> "Apri una seduta del tuo Coach dalla schermata Oggi."
+                        isCoachMode -> "Apri una seduta del tuo Coach dalla schermata Home."
                         !hasPersonal -> "Non hai nessuna scheda in modalità Personale. Creane una nuova per iniziare (nessun fallback su Coach)."
-                        else -> "Scegli una scheda o imposta una Scheda Attiva da Oggi per averla subito pronta qui."
+                        else -> "Scegli una scheda o imposta una Scheda Attiva da Home per averla subito pronta qui."
                     },
                     color = t.muted,
                     fontSize = 13.sp,
@@ -293,7 +293,7 @@ fun SedutaScreen(
                     )
                 }
                 OmniFitPillButton(
-                    text = "Vai a Oggi",
+                    text = "Vai a Home",
                     onClick = onGoToOggi,
                     primary = false,
                     soft = hasPersonal || isCoachMode,
