@@ -30,3 +30,7 @@ actual fun rememberLocalImageBitmap(path: String?): ImageBitmap? = null
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
+
+@Composable
+actual fun rememberHtmlPrinter(): (jobName: String, html: String) -> Boolean =
+    remember { { _, _ -> false } }

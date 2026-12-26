@@ -53,16 +53,21 @@ import com.omnifit.shared.model.UserPreferences
 @Composable
 fun SettingsScreen(
     preferences: UserPreferences,
+    logsCount: Int,
     onBack: () -> Unit,
     onUpdatePreferences: (UserPreferences) -> Unit,
     onExportBackup: (onReady: (String) -> Unit) -> Unit,
     onImportBackup: (String, onDone: (Result<String>) -> Unit) -> Unit,
+    onClearWorkoutLogs: () -> Unit,
+    onClearAllData: () -> Unit,
     onMessage: (String) -> Unit
 ) {
     val t = LocalOmniFitTokens.current
     val clipboard = LocalClipboardManager.current
     var showImportDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
+    var showConfirmClearLogs by remember { mutableStateOf(false) }
+    var showConfirmClearAll by remember { mutableStateOf(false) }
 
     val isSportTheme = preferences.themeMode == ThemeMode.DARK_SPORT
     val presetsPreview = EffortScaleConverter.quickPresets(preferences.effortScale)
@@ -245,8 +250,120 @@ fun SettingsScreen(
                 }
             }
 
+            // Data Wipe / Reset
+            OmniFitCard {
+                OmniFitSectionLabel("Eliminazione Dati")
+                Text(
+                    text = "Ripulisci solo gli allenamenti registrati (mantenendo le schede) oppure azzera tutti i dati locali. Consigliato esportare prima un backup JSON.",
+                    color = t.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(enabled = logsCount > 0) { showConfirmClearLogs = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = t.surface2,
+                        border = BorderStroke(
+                            1.dp,
+                            if (logsCount > 0) t.err.copy(alpha = 0.5f) else t.border
+                        )
+                    ) {
+                        Text(
+                            text = if (logsCount > 0) "Elimina allenamenti registrati ($logsCount)" else "Nessun allenamento registrato",
+                            color = if (logsCount > 0) t.err else t.muted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { showConfirmClearAll = true },
+                        shape = RoundedCornerShape(999.dp),
+                        color = t.err.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, t.err.copy(alpha = 0.7f))
+                    ) {
+                        Text(
+                            text = "Elimina tutti i dati locali",
+                            color = t.err,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (showConfirmClearLogs) {
+        AlertDialog(
+            onDismissRequest = { showConfirmClearLogs = false },
+            containerColor = t.surface,
+            title = { Text("Eliminare gli allenamenti?", color = t.text, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Verranno eliminati tutti i $logsCount allenamenti registrati (storico, diario, calendario, 1RM) e l'eventuale seduta in corso. Le tue schede e le misure resteranno intatte.",
+                    color = t.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmClearLogs = false
+                        onClearWorkoutLogs()
+                    }
+                ) {
+                    Text("Elimina allenamenti", color = t.err, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmClearLogs = false }) {
+                    Text("Annulla", color = t.muted)
+                }
+            }
+        )
+    }
+
+    if (showConfirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { showConfirmClearAll = false },
+            containerColor = t.surface,
+            title = { Text("Eliminare TUTTI i dati?", color = t.err, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    text = "Verranno eliminati definitivamente tutti gli allenamenti, le schede, la seduta in corso e le misure corporee salvate sul dispositivo. Questa operazione non può essere annullata.",
+                    color = t.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showConfirmClearAll = false
+                        onClearAllData()
+                    }
+                ) {
+                    Text("Elimina tutto", color = t.err, fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmClearAll = false }) {
+                    Text("Annulla", color = t.muted)
+                }
+            }
+        )
     }
 
     if (showImportDialog) {

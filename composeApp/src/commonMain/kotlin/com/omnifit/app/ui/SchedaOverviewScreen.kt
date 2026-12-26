@@ -42,21 +42,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omnifit.app.platform.rememberHtmlPrinter
 import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitCard
 import com.omnifit.app.theme.OmniFitPillButton
+import com.omnifit.app.theme.OmniFitSegmentedRow
+import com.omnifit.app.ui.components.fmtIt
+import com.omnifit.app.ui.components.fmtShortDateIt
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.MesocycleGenerator
+import com.omnifit.shared.domain.SchedaHistoryFormatter
 import com.omnifit.shared.domain.SchedaTextFormatter
 import com.omnifit.shared.model.EffortScale
 import com.omnifit.shared.model.Mesocycle
 import com.omnifit.shared.model.ProgramExercise
 import com.omnifit.shared.model.WorkoutDayTemplate
+import com.omnifit.shared.model.WorkoutSessionLog
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SchedaOverviewScreen(
     scheda: Mesocycle,
+    logs: List<WorkoutSessionLog>,
     effortScale: EffortScale,
     onBack: () -> Unit,
     onEditScheda: (() -> Unit)?,
@@ -65,6 +72,20 @@ fun SchedaOverviewScreen(
 ) {
     val t = LocalOmniFitTokens.current
     val clipboard = LocalClipboardManager.current
+    val htmlPrinter = rememberHtmlPrinter()
+
+    val schedaLogs = remember(scheda.id, logs) {
+        SchedaHistoryFormatter.filterLogsForScheda(scheda, logs)
+    }
+    val historySummary = remember(schedaLogs) {
+        SchedaHistoryFormatter.summarize(schedaLogs)
+    }
+    val exerciseGroups = remember(scheda, schedaLogs) {
+        SchedaHistoryFormatter.groupByExercise(scheda, schedaLogs)
+    }
+
+    var activeSectionTab by remember(scheda.id) { mutableIntStateOf(0) } // 0 = Scheda, 1 = Storico
+    var historyViewMode by remember(scheda.id) { mutableIntStateOf(0) } // 0 = Per seduta, 1 = Per esercizio
 
     val initialWeek = scheda.weeks.firstOrNull { it.weekNumber == scheda.selectedWeek }?.weekNumber
         ?: scheda.weeks.firstOrNull()?.weekNumber
@@ -85,7 +106,7 @@ fun SchedaOverviewScreen(
         MesocycleGenerator.weekDayKey(displayedWeek.weekNumber, idx) in customizedKeys
     }
 
-    fun copyCurrentView() {
+    fun copySchedaView() {
         val text = SchedaTextFormatter.formatSchedaText(
             scheda = scheda,
             weekNumber = displayedWeek?.weekNumber,
@@ -99,6 +120,30 @@ fun SchedaOverviewScreen(
                 "Scheda copiata negli appunti!"
             }
         )
+    }
+
+    fun copyHistoryReport() {
+        val text = SchedaHistoryFormatter.formatPlainText(
+            scheda = scheda,
+            logs = schedaLogs,
+            effortScale = effortScale,
+            formatDate = ::fmtShortDateIt
+        )
+        clipboard.setText(AnnotatedString(text))
+        onMessage("Archivio scheda copiato negli appunti!")
+    }
+
+    fun printHistoryPdf() {
+        val html = SchedaHistoryFormatter.formatPrintableHtml(
+            scheda = scheda,
+            logs = schedaLogs,
+            effortScale = effortScale,
+            formatDate = ::fmtShortDateIt
+        )
+        val started = htmlPrinter("OmniFit_Archivio_${scheda.name}", html)
+        if (!started) {
+            onMessage("Stampa PDF non disponibile su questo dispositivo.")
+        }
     }
 
     Column(
@@ -147,10 +192,14 @@ fun SchedaOverviewScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = ::copyCurrentView) {
+            IconButton(
+                onClick = {
+                    if (activeSectionTab == 0) copySchedaView() else copyHistoryReport()
+                }
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = "Copia testo scheda",
+                    contentDescription = if (activeSectionTab == 0) "Copia testo scheda" else "Copia archivio scheda",
                     tint = t.text,
                     modifier = Modifier.size(20.dp)
                 )
@@ -167,15 +216,44 @@ fun SchedaOverviewScreen(
 
         HorizontalDivider(color = t.border, thickness = 1.dp)
 
+        // Section Switcher: Scheda vs Archivio/Storico
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            OmniFitSegmentedRow(
+                options = listOf(
+                    "Scheda",
+                    if (schedaLogs.isEmpty()) "Archivio" else "Archivio (${schedaLogs.size})"
+                ),
+                selectedIndex = activeSectionTab,
+                onSelect = { activeSectionTab = it }
+            )
+        }
+
         // Scrollable Body
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (activeSectionTab == 1) {
+                SchedaHistoryTabContent(
+                    schedaLogs = schedaLogs,
+                    summary = historySummary,
+                    exerciseGroups = exerciseGroups,
+                    effortScale = effortScale,
+                    viewMode = historyViewMode,
+                    onSelectViewMode = { historyViewMode = it },
+                    onCopyReport = ::copyHistoryReport,
+                    onPrintPdf = ::printHistoryPdf
+                )
+                Spacer(Modifier.height(16.dp))
+            } else {
             // Week Selector (only when scheda has weeks)
             if (scheda.hasWeeks && scheda.weeks.isNotEmpty()) {
                 Row(
@@ -241,7 +319,7 @@ fun SchedaOverviewScreen(
                     }
                     OmniFitPillButton(
                         text = "Copia testo",
-                        onClick = ::copyCurrentView,
+                        onClick = ::copySchedaView,
                         primary = false,
                         soft = true
                     )
@@ -372,6 +450,7 @@ fun SchedaOverviewScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -529,4 +608,315 @@ private fun formatOverviewRest(restSec: Int): String {
     val mins = restSec / 60
     val rem = restSec % 60
     return if (rem == 0) "${mins}'" else "${mins}'${rem.toString().padStart(2, '0')}\""
+}
+
+@Composable
+private fun SchedaHistoryTabContent(
+    schedaLogs: List<WorkoutSessionLog>,
+    summary: com.omnifit.shared.domain.SchedaHistorySummary,
+    exerciseGroups: List<com.omnifit.shared.domain.ExerciseProgressGroup>,
+    effortScale: EffortScale,
+    viewMode: Int,
+    onSelectViewMode: (Int) -> Unit,
+    onCopyReport: () -> Unit,
+    onPrintPdf: () -> Unit
+) {
+    val t = LocalOmniFitTokens.current
+
+    if (schedaLogs.isEmpty()) {
+        OmniFitCard(tonal = true) {
+            Text(
+                text = "Nessuna seduta ancora registrata per questa scheda.",
+                color = t.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Appena completi una seduta di questa scheda, qui troverai lo storico completo, la progressione per esercizio e la stampa PDF.",
+                color = t.muted,
+                fontSize = 12.sp,
+                lineHeight = 18.sp
+            )
+        }
+        return
+    }
+
+    val periodLabel = if (summary.firstSessionEpochMs != null && summary.lastSessionEpochMs != null) {
+        val first = fmtShortDateIt(summary.firstSessionEpochMs!!)
+        val last = fmtShortDateIt(summary.lastSessionEpochMs!!)
+        if (first == last) first else "$first → $last"
+    } else {
+        "—"
+    }
+
+    // Summary & Export Card
+    OmniFitCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "RESOCONTO SCHEDA",
+                color = t.muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.7.sp
+            )
+            Text(
+                text = periodLabel,
+                color = t.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HistoryKpiTile("Sedute", "${summary.sessionsCount}", Modifier.weight(1f))
+            HistoryKpiTile("Serie", "${summary.totalSetsCompleted}", Modifier.weight(1f))
+            HistoryKpiTile(
+                label = if (summary.totalVolumeKg > 0.0) "Volume" else "Tempo",
+                value = if (summary.totalVolumeKg > 0.0) "${fmtIt(summary.totalVolumeKg, 0)} kg" else formatHistoryDuration(summary.totalDurationSec),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OmniFitPillButton(
+                text = "Copia testo",
+                onClick = onCopyReport,
+                primary = false,
+                soft = true,
+                modifier = Modifier.weight(1f)
+            )
+            OmniFitPillButton(
+                text = "Stampa / PDF",
+                onClick = onPrintPdf,
+                primary = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+
+    // Sub-view Switcher: Per seduta vs Per esercizio
+    OmniFitSegmentedRow(
+        options = listOf("Per seduta", "Per esercizio"),
+        selectedIndex = viewMode,
+        onSelect = onSelectViewMode
+    )
+
+    if (viewMode == 0) {
+        // Chronological Sessions (newest first)
+        schedaLogs.forEach { log ->
+            OmniFitCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        val weekPrefix = log.weekNumber?.let { "S$it · " } ?: ""
+                        Text(
+                            text = "$weekPrefix${log.workoutName}",
+                            color = t.text,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val durSuffix = if (log.durationSec > 0) " · ${formatHistoryDuration(log.durationSec)}" else ""
+                        Text(
+                            text = "${fmtShortDateIt(log.completedAtEpochMs)}$durSuffix",
+                            color = t.muted,
+                            fontSize = 11.sp
+                        )
+                    }
+                    val doneSets = log.exercises.sumOf { ex ->
+                        val c = ex.sets.count { it.completed }
+                        if (c > 0) c else ex.sets.size
+                    }
+                    Surface(
+                        color = t.accentSoft,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "$doneSets serie",
+                            color = t.accentSoftFg,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+
+                if (log.sessionNote.isNotBlank()) {
+                    Text(
+                        text = "Nota seduta: ${log.sessionNote.trim()}",
+                        color = t.muted,
+                        fontSize = 12.sp,
+                        fontStyle = FontStyle.Italic,
+                        lineHeight = 17.sp
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    log.exercises.forEach { ex ->
+                        val effectiveSets = ex.sets.filter { it.completed }.ifEmpty { ex.sets }
+                        if (effectiveSets.isEmpty()) return@forEach
+                        Surface(
+                            color = t.surface2,
+                            shape = RoundedCornerShape(t.inputRadius),
+                            border = BorderStroke(1.dp, t.border),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = ex.name,
+                                    color = t.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                effectiveSets.forEachIndexed { idx, set ->
+                                    Text(
+                                        text = "${idx + 1}. ${SchedaHistoryFormatter.formatSetLine(ex, set, effortScale)}",
+                                        color = t.muted,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (ex.todayNote.isNotBlank()) {
+                                    Text(
+                                        text = "Nota: ${ex.todayNote.trim()}",
+                                        color = t.muted,
+                                        fontSize = 11.sp,
+                                        fontStyle = FontStyle.Italic
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Progression by Exercise
+        exerciseGroups.forEach { group ->
+            OmniFitCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = group.name,
+                        color = t.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    group.deltaWeightKg?.let { delta ->
+                        val sign = if (delta >= 0) "+" else ""
+                        val deltaColor = if (delta >= 0) t.ok else t.err
+                        Surface(
+                            color = deltaColor.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "$sign${fmtIt(delta, 2)} kg",
+                                color = deltaColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    group.entries.forEach { entry ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val wkTag = entry.weekNumber?.let { " · S$it" } ?: ""
+                            Text(
+                                text = "${fmtShortDateIt(entry.completedAtEpochMs)}$wkTag",
+                                color = t.muted,
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = entry.setsSummary,
+                                color = t.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        if (entry.todayNote.isNotBlank()) {
+                            Text(
+                                text = "  ↳ ${entry.todayNote}",
+                                color = t.muted,
+                                fontSize = 11.sp,
+                                fontStyle = FontStyle.Italic
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryKpiTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val t = LocalOmniFitTokens.current
+    Surface(
+        modifier = modifier,
+        color = t.surface2,
+        shape = RoundedCornerShape(t.inputRadius),
+        border = BorderStroke(1.dp, t.border)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label.uppercase(),
+                color = t.muted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = value,
+                color = t.text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun formatHistoryDuration(totalSec: Int): String {
+    val mins = (totalSec.coerceAtLeast(0) + 30) / 60
+    if (mins < 60) return "${mins}m"
+    val h = mins / 60
+    val m = mins % 60
+    return if (m == 0) "${h}h" else "${h}h ${m}m"
 }

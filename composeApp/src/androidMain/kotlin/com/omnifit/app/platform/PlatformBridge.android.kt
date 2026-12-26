@@ -85,3 +85,34 @@ actual fun rememberLocalImageBitmap(path: String?): ImageBitmap? {
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
+
+@Composable
+actual fun rememberHtmlPrinter(): (jobName: String, html: String) -> Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        var activeWebView: android.webkit.WebView? = null
+        { jobName: String, html: String ->
+            runCatching {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? android.print.PrintManager
+                    ?: return@runCatching false
+                val safeName = jobName.replace(Regex("[^a-zA-Z0-9 _.-]"), "_").ifBlank { "OmniFit_Archivio" }
+                val webView = android.webkit.WebView(context)
+                activeWebView = webView
+                webView.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView?, url: String?) {
+                        if (view == null) return
+                        val adapter = view.createPrintDocumentAdapter(safeName)
+                        printManager.print(
+                            safeName,
+                            adapter,
+                            android.print.PrintAttributes.Builder().build()
+                        )
+                        activeWebView = null
+                    }
+                }
+                webView.loadDataWithBaseURL(null, html, "text/HTML", "UTF-8", null)
+                true
+            }.getOrDefault(false)
+        }
+    }
+}
