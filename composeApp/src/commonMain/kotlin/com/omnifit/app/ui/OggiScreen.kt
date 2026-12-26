@@ -17,15 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,6 +83,7 @@ fun OggiScreen(
     logs: List<WorkoutSessionLog>,
     lcaStatus: LcaTrafficLight,
     onLcaChange: (LcaTrafficLight) -> Unit,
+    onOpenCalendar: () -> Unit,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
     onNewScheda: () -> Unit,
     onViewScheda: (Mesocycle) -> Unit,
@@ -203,7 +208,7 @@ fun OggiScreen(
                 Text(lcaStatus.rule, color = t.muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
             // 7-day weekly rhythm strip from REAL SQLite logs (Coach mode)
-            WeeklyRhythmCard(logs = logs, autoSyncCalendar = preferences.autoSyncCalendar)
+            WeeklyRhythmCard(logs = logs, onClick = onOpenCalendar)
         } else {
             // PERSONAL MODE — Home: Ritmo Settimana -> Scheda Attiva -> Le tue schede (+ & Cerca)
             PersonalOggiContent(
@@ -213,7 +218,7 @@ fun OggiScreen(
                 coachTemplates = coachTemplates,
                 resolvedActiveProgram = resolvedActiveProgram,
                 logs = logs,
-                autoSyncCalendar = preferences.autoSyncCalendar,
+                onOpenCalendar = onOpenCalendar,
                 onSetActiveProgram = onSetActiveProgram,
                 onNewScheda = onNewScheda,
                 onViewScheda = onViewScheda,
@@ -236,7 +241,7 @@ private fun PersonalOggiContent(
     coachTemplates: List<WorkoutDayTemplate>,
     resolvedActiveProgram: ResolvedActiveProgram?,
     logs: List<WorkoutSessionLog>,
-    autoSyncCalendar: Boolean,
+    onOpenCalendar: () -> Unit,
     onSetActiveProgram: (ActiveProgramSelection?) -> Unit,
     onNewScheda: () -> Unit,
     onViewScheda: (Mesocycle) -> Unit,
@@ -250,26 +255,34 @@ private fun PersonalOggiContent(
     val t = LocalOmniFitTokens.current
     val hasAnySchede = personalSchede.isNotEmpty()
 
-    // 1. Header (date + greeting + Home)
+    // 1. Compact Header: discreet date above dynamic user greeting (no redundant "Home" title)
     val tz = TimeZone.currentSystemDefault()
     val todayDate = Clock.System.now().toLocalDateTime(tz).date
     val weekdayIt = listOf("Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom").getOrElse(todayDate.dayOfWeek.ordinal) { "" }
     val monthIt = listOf("Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic").getOrElse(todayDate.monthNumber - 1) { "" }
-    val greetingSuffix = profile.displayName.trim().takeIf { it.isNotBlank() }?.let { " · Ciao $it" } ?: ""
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val cleanName = profile.displayName.trim()
+    val greetingTitle = if (cleanName.isNotBlank()) "Ciao $cleanName" else "Bentornato"
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(
-            text = "$weekdayIt ${todayDate.dayOfMonth} $monthIt$greetingSuffix",
+            text = "$weekdayIt ${todayDate.dayOfMonth} $monthIt",
             color = t.muted,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium
         )
-        Text("Home", color = t.text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            text = greetingTitle,
+            color = t.text,
+            fontSize = 21.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 
-    // 2. First Card: Ritmo Settimana
-    WeeklyRhythmCard(logs = logs, autoSyncCalendar = autoSyncCalendar)
+    // 2. First Card: Clickable Ritmo Settimana (opens workout history calendar)
+    WeeklyRhythmCard(logs = logs, onClick = onOpenCalendar)
 
-    // 3. Second Card: Scheda Attiva
+    // 3. Second Card: Scheda Attiva (Hero Card — the ONLY card with the lime border)
     when (resolvedActiveProgram) {
         is ResolvedActiveProgram.ActiveMesocycle -> {
             ActiveSchedaHeroCard(
@@ -284,20 +297,12 @@ private fun PersonalOggiContent(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(t.cardRadius),
                 colors = CardDefaults.cardColors(containerColor = t.surface),
-                border = BorderStroke(1.dp, t.accent.copy(alpha = 0.35f)),
+                border = BorderStroke(1.dp, t.border),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    t.accent.copy(alpha = 0.12f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -305,7 +310,7 @@ private fun PersonalOggiContent(
                     Text("Nessuna scheda attiva", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                     Text(
                         text = if (hasAnySchede) {
-                            "Tocca una scheda in \"Le tue schede\" qui sotto e premi ★ Rendi attiva per averla subito pronta."
+                            "Espandi una scheda in \"Le tue schede\" qui sotto o usa il menu (⋮) per renderla attiva."
                         } else {
                             "Crea la tua prima scheda (libera o a settimane): diventerà subito attiva e pronta per allenarti."
                         },
@@ -333,25 +338,26 @@ private fun PersonalOggiContent(
                 .clip(RoundedCornerShape(t.buttonRadius))
                 .clickable(onClick = onCloneCoachToPersonal),
             shape = RoundedCornerShape(t.buttonRadius),
-            color = t.accentSoft
+            color = t.surface2,
+            border = BorderStroke(1.dp, t.border)
         ) {
             Row(
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = t.accentSoftFg, modifier = Modifier.size(15.dp))
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = t.text, modifier = Modifier.size(15.dp))
                 Text(
                     text = "  Duplica da scheda Coach",
-                    color = t.accentSoftFg,
+                    color = t.text,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
     }
 
-    // 4. Le tue schede (Header with Search + bright lime circular "+" button always available)
+    // 4. Le tue schede (Header with Search + primary lime circular "+" button)
     var searchOpenManual by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var expandedSchedaId by remember { mutableStateOf<String?>(null) }
@@ -375,8 +381,12 @@ private fun PersonalOggiContent(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(if (showSearch) t.accentSoft else t.surface2)
-                            .border(1.dp, if (showSearch) t.accent.copy(alpha = 0.5f) else t.border, CircleShape)
+                            .background(if (showSearch) t.surface3 else t.surface2)
+                            .border(
+                                1.dp,
+                                if (showSearch) t.text.copy(alpha = 0.55f) else t.border,
+                                CircleShape
+                            )
                             .clickable {
                                 if (showSearch && searchQuery.isNotBlank()) {
                                     searchQuery = ""
@@ -390,7 +400,7 @@ private fun PersonalOggiContent(
                         Icon(
                             imageVector = Icons.Rounded.Search,
                             contentDescription = "Cerca schede",
-                            tint = if (showSearch) t.accentSoftFg else t.muted,
+                            tint = if (showSearch) t.text else t.muted,
                             modifier = Modifier.size(17.dp)
                         )
                     }
@@ -432,7 +442,7 @@ private fun PersonalOggiContent(
                     },
                     shape = RoundedCornerShape(t.inputRadius),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = t.accent,
+                        focusedBorderColor = t.text.copy(alpha = 0.6f),
                         unfocusedBorderColor = t.border,
                         focusedContainerColor = t.surface2,
                         unfocusedContainerColor = t.surface2,
@@ -492,33 +502,25 @@ private fun PersonalOggiContent(
                             subtitle = subtitle,
                             isActive = isActive,
                             isExpanded = isExpanded,
-                            onToggleExpand = { expandedSchedaId = if (isExpanded) null else scheda.id }
+                            onToggleExpand = { expandedSchedaId = if (isExpanded) null else scheda.id },
+                            onToggleActive = {
+                                if (isActive) {
+                                    onSetActiveProgram(null)
+                                } else {
+                                    onSetActiveProgram(ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, scheda.id))
+                                }
+                                expandedSchedaId = null
+                            },
+                            onDelete = { onDeleteScheda(scheda) }
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                OmniFitPillButton(
-                                    text = "Vedi scheda",
-                                    onClick = { onViewScheda(scheda) },
-                                    primary = false,
-                                    soft = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (isActive) {
+                                if (!isActive) {
                                     OmniFitPillButton(
-                                        text = "Disattiva",
-                                        onClick = {
-                                            onSetActiveProgram(null)
-                                            expandedSchedaId = null
-                                        },
-                                        primary = false,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                } else {
-                                    OmniFitPillButton(
-                                        text = "★ Rendi attiva",
+                                        text = "★ Attiva",
                                         onClick = {
                                             onSetActiveProgram(ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, scheda.id))
                                             expandedSchedaId = null
@@ -527,59 +529,18 @@ private fun PersonalOggiContent(
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
                                 OmniFitPillButton(
-                                    text = "Modifica scheda",
+                                    text = if (isActive) "Vedi scheda" else "Vedi",
+                                    onClick = { onViewScheda(scheda) },
+                                    primary = false,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OmniFitPillButton(
+                                    text = "Modifica",
                                     onClick = { onEditScheda(scheda) },
                                     primary = false,
                                     modifier = Modifier.weight(1f)
                                 )
-                                IconButton(
-                                    onClick = { onDeleteScheda(scheda) },
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(t.buttonRadius))
-                                        .background(t.errBg)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        contentDescription = "Elimina scheda",
-                                        tint = t.err,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-
-                            if (!isActive && currentWeek != null && currentWeek.days.isNotEmpty()) {
-                                Text(
-                                    text = if (scheda.hasWeeks) {
-                                        "Avvia giornata al volo (S${currentWeek.weekNumber}):"
-                                    } else {
-                                        "Avvia al volo:"
-                                    },
-                                    color = t.muted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    currentWeek.days.forEach { day ->
-                                        OmniFitPillButton(
-                                            text = "▶ ${day.name}",
-                                            onClick = { onOpenSchedaDay(scheda, currentWeek.weekNumber, day) },
-                                            primary = true
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -613,7 +574,7 @@ private fun ActiveSchedaHeroCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(t.cardRadius),
         colors = CardDefaults.cardColors(containerColor = t.surface),
-        border = BorderStroke(1.5.dp, t.accent),
+        border = BorderStroke(1.5.dp, t.accent.copy(alpha = 0.85f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(
@@ -622,7 +583,7 @@ private fun ActiveSchedaHeroCard(
                 .background(
                     Brush.linearGradient(
                         colors = listOf(
-                            t.accent.copy(alpha = 0.14f),
+                            t.accent.copy(alpha = 0.08f),
                             Color.Transparent
                         )
                     )
@@ -630,7 +591,7 @@ private fun ActiveSchedaHeroCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Compact header + single "Vedi" button
+            // Row 1: Compact header + dark neutral "Vedi" button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -646,8 +607,7 @@ private fun ActiveSchedaHeroCard(
                     ) {
                         Surface(
                             color = t.accentSoft,
-                            shape = RoundedCornerShape(999.dp),
-                            border = BorderStroke(1.dp, t.accent.copy(alpha = 0.45f))
+                            shape = RoundedCornerShape(999.dp)
                         ) {
                             Text(
                                 text = "★ ATTIVA",
@@ -674,7 +634,7 @@ private fun ActiveSchedaHeroCard(
                     Text(
                         text = scheda.name,
                         color = t.text,
-                        fontSize = 16.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -683,12 +643,11 @@ private fun ActiveSchedaHeroCard(
                 OmniFitPillButton(
                     text = "Vedi",
                     onClick = onViewScheda,
-                    primary = false,
-                    soft = true
+                    primary = false
                 )
             }
 
-            // Row 2: Slim week selector chips (only when multi-week)
+            // Row 2: Unified week selector chips (only when multi-week)
             if (scheda.hasWeeks && scheda.weeks.size > 1) {
                 Row(
                     modifier = Modifier
@@ -697,28 +656,16 @@ private fun ActiveSchedaHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     scheda.weeks.forEach { wk ->
-                        val isSelectedWeek = wk.weekNumber == currentWeek?.weekNumber
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(t.buttonRadius))
-                                .clickable { onSelectWeek(wk.weekNumber) },
-                            shape = RoundedCornerShape(t.buttonRadius),
-                            color = if (isSelectedWeek) t.accent else t.surface2,
-                            border = if (isSelectedWeek) null else BorderStroke(1.dp, t.border)
-                        ) {
-                            Text(
-                                text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
-                                color = if (isSelectedWeek) t.accentFg else t.muted,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
-                        }
+                        HeroSelectorChip(
+                            text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
+                            selected = wk.weekNumber == currentWeek?.weekNumber,
+                            onClick = { onSelectWeek(wk.weekNumber) }
+                        )
                     }
                 }
             }
 
-            // Row 3: Slim day selector chips (only when >1 day)
+            // Row 3: Unified day selector chips (only when >1 day)
             if (days.size > 1) {
                 Row(
                     modifier = Modifier
@@ -727,38 +674,34 @@ private fun ActiveSchedaHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     days.forEach { day ->
-                        val isSelected = day.id == selectedDay?.id
-                        val isSuggested = day.id == suggestedDayId
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(t.buttonRadius))
-                                .clickable { selectedDayId = day.id },
-                            shape = RoundedCornerShape(t.buttonRadius),
-                            color = if (isSelected) t.accentSoft else t.surface2,
-                            border = BorderStroke(1.dp, if (isSelected) t.accent else t.border)
-                        ) {
-                            Text(
-                                text = (if (isSuggested) "• " else "") + day.name,
-                                color = if (isSelected) t.accentSoftFg else t.muted,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
-                            )
-                        }
+                        HeroSelectorChip(
+                            text = day.name,
+                            selected = day.id == selectedDay?.id,
+                            onClick = { selectedDayId = day.id }
+                        )
                     }
                 }
             }
 
-            // Row 4: Single primary launch button
+            // Row 4: Clean summary line + direct primary CTA button
             if (currentWeek != null && selectedDay != null) {
+                val exCount = selectedDay.exercises.size
+                val exWord = if (exCount == 1) "esercizio" else "esercizi"
                 val selSets = selectedDay.exercises.sumOf { it.setsCount }
-                OmniFitPillButton(
-                    text = "▶ Inizia ${selectedDay.name} (${selectedDay.exercises.size} es. · $selSets serie)",
-                    onClick = { onOpenDay(currentWeek.weekNumber, selectedDay) },
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "$exCount $exWord · $selSets serie",
+                        color = t.muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OmniFitPillButton(
+                        text = "▶ Inizia ${selectedDay.name}",
+                        onClick = { onOpenDay(currentWeek.weekNumber, selectedDay) },
+                        primary = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             } else {
                 Text(
                     text = "Nessuna giornata configurata.",
@@ -771,20 +714,53 @@ private fun ActiveSchedaHeroCard(
 }
 
 @Composable
+private fun HeroSelectorChip(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val t = LocalOmniFitTokens.current
+    Surface(
+        modifier = Modifier
+            .clip(RoundedCornerShape(t.buttonRadius))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(t.buttonRadius),
+        color = if (selected) t.surface3 else t.surface2.copy(alpha = 0.65f),
+        border = BorderStroke(
+            width = if (selected) 1.25.dp else 1.dp,
+            color = if (selected) t.text.copy(alpha = 0.72f) else t.border
+        )
+    ) {
+        Text(
+            text = text,
+            color = if (selected) t.text else t.muted,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
 private fun CompactArchiveRowCard(
     title: String,
     subtitle: String,
     isActive: Boolean,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
+    onToggleActive: () -> Unit,
+    onDelete: () -> Unit,
     expandedContent: @Composable () -> Unit
 ) {
     val t = LocalOmniFitTokens.current
+    var menuOpen by remember { mutableStateOf(false) }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(t.cardRadius),
         colors = CardDefaults.cardColors(containerColor = t.surface),
-        border = BorderStroke(1.dp, if (isActive) t.accent.copy(alpha = 0.65f) else t.border),
+        border = BorderStroke(1.dp, t.border),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column {
@@ -792,7 +768,7 @@ private fun CompactArchiveRowCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -833,20 +809,84 @@ private fun CompactArchiveRowCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
-                    imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = if (isExpanded) "Chiudi" else "Espandi",
-                    tint = t.muted,
-                    modifier = Modifier.size(20.dp)
-                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Altre opzioni scheda",
+                                tint = t.muted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            containerColor = t.surface2
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isActive) "Disattiva scheda" else "★ Rendi attiva",
+                                        color = t.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onToggleActive()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Elimina scheda",
+                                        color = t.err,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = null,
+                                        tint = t.err,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onDelete()
+                                }
+                            )
+                        }
+                    }
+
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "Chiudi" else "Espandi",
+                        tint = t.muted,
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(20.dp)
+                    )
+                }
             }
 
             AnimatedVisibility(visible = isExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     HorizontalDivider(color = t.border, thickness = 1.dp)
                     expandedContent()
@@ -881,7 +921,6 @@ private fun CoachMesocycleCard(
             text = "Vedi scheda completa",
             onClick = onViewScheda,
             primary = false,
-            soft = true,
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -893,11 +932,10 @@ private fun CoachMesocycleCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 meso.weeks.forEach { wk ->
-                    val active = wk.weekNumber == selectedWeek?.weekNumber
-                    OmniFitPillButton(
+                    HeroSelectorChip(
                         text = "S${wk.weekNumber}" + if (wk.isDeload) " · Scarico" else "",
-                        onClick = { onSelectWeek(wk.weekNumber) },
-                        primary = active
+                        selected = wk.weekNumber == selectedWeek?.weekNumber,
+                        onClick = { onSelectWeek(wk.weekNumber) }
                     )
                 }
             }
@@ -938,7 +976,7 @@ private fun CoachMesocycleCard(
 @Composable
 private fun WeeklyRhythmCard(
     logs: List<WorkoutSessionLog>,
-    autoSyncCalendar: Boolean
+    onClick: () -> Unit
 ) {
     val t = LocalOmniFitTokens.current
     val tz = TimeZone.currentSystemDefault()
@@ -956,83 +994,105 @@ private fun WeeklyRhythmCard(
     }
     val labels = listOf("L", "M", "M", "G", "V", "S", "D")
 
-    OmniFitCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(t.cardRadius))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(t.cardRadius),
+        colors = CardDefaults.cardColors(containerColor = t.surface),
+        border = BorderStroke(1.dp, t.border),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OmniFitSectionLabel("Ritmo settimana")
-            Surface(
-                color = if (sessionsThisWeek > 0) t.accentSoft else t.surface2,
-                shape = RoundedCornerShape(999.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (sessionsThisWeek > 0) t.accent.copy(alpha = 0.5f) else t.border
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                val sedutaWord = if (sessionsThisWeek == 1) "seduta" else "sedute"
-                Text(
-                    text = "$sessionsThisWeek $sedutaWord",
-                    color = if (sessionsThisWeek > 0) t.accentSoftFg else t.muted,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            labels.forEachIndexed { offset, letter ->
-                val date = weekDates[offset]
-                val isDone = date in trainedDates
-                val isToday = date == today
-                val isFuture = offset > dayOfWeekIndex
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                OmniFitSectionLabel("Ritmo settimana")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = letter,
-                        color = if (isToday) t.accent else t.muted,
-                        fontSize = 11.sp,
-                        fontWeight = if (isToday) FontWeight.ExtraBold else FontWeight.Medium
+                    Surface(
+                        color = t.surface2,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, t.border)
+                    ) {
+                        val sedutaWord = if (sessionsThisWeek == 1) "seduta" else "sedute"
+                        Text(
+                            text = "$sessionsThisWeek $sedutaWord",
+                            color = if (sessionsThisWeek > 0) t.text else t.muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Apri storico calendario",
+                        tint = t.muted,
+                        modifier = Modifier.size(18.dp)
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                when {
-                                    isDone -> t.accent
-                                    isToday -> t.accentSoft
-                                    else -> t.surface2
-                                }
-                            )
-                            .border(
-                                width = if (isToday && !isDone) 2.dp else 1.dp,
-                                color = when {
-                                    isDone -> t.accent
-                                    isToday -> t.accent
-                                    else -> t.border
-                                },
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                labels.forEachIndexed { offset, letter ->
+                    val date = weekDates[offset]
+                    val isDone = date in trainedDates
+                    val isToday = date == today
+                    val isFuture = offset > dayOfWeekIndex
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Text(
-                            text = if (isDone) "✓" else "${date.dayOfMonth}",
-                            color = when {
-                                isDone -> t.accentFg
-                                isToday -> t.accentSoftFg
-                                isFuture -> t.muted.copy(alpha = 0.65f)
-                                else -> t.muted
-                            },
-                            fontSize = if (isDone) 14.sp else 12.sp,
-                            fontWeight = if (isDone || isToday) FontWeight.ExtraBold else FontWeight.SemiBold
+                            text = letter,
+                            color = if (isToday) t.text else t.muted,
+                            fontSize = 11.sp,
+                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(33.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isDone -> t.accentSoft
+                                        isToday -> t.surface3
+                                        else -> t.surface2
+                                    }
+                                )
+                                .border(
+                                    width = if (isToday && !isDone) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isDone -> t.accent.copy(alpha = 0.55f)
+                                        isToday -> t.text.copy(alpha = 0.72f)
+                                        else -> t.border
+                                    },
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isDone) "✓" else "${date.dayOfMonth}",
+                                color = when {
+                                    isDone -> t.accentSoftFg
+                                    isToday -> t.text
+                                    isFuture -> t.muted.copy(alpha = 0.6f)
+                                    else -> t.muted
+                                },
+                                fontSize = if (isDone) 13.sp else 12.sp,
+                                fontWeight = if (isDone || isToday) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
