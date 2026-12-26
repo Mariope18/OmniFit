@@ -1,0 +1,395 @@
+package com.omnifit.shared.domain
+
+import com.omnifit.shared.model.EffortScale
+import com.omnifit.shared.model.LoggedExercise
+import com.omnifit.shared.model.LoggedSet
+import com.omnifit.shared.model.Mesocycle
+import com.omnifit.shared.model.WorkoutSessionLog
+import kotlin.math.pow
+import kotlin.math.round
+
+data class SchedaHistorySummary(
+    val sessionsCount: Int,
+    val totalSetsCompleted: Int,
+    val totalVolumeKg: Double,
+    val totalDurationSec: Int,
+    val firstSessionEpochMs: Long?,
+    val lastSessionEpochMs: Long?
+)
+
+data class ExerciseProgressEntry(
+    val sessionId: String,
+    val completedAtEpochMs: Long,
+    val weekNumber: Int?,
+    val workoutName: String,
+    val maxWeightKg: Double?,
+    val setsSummary: String,
+    val bestRir: Double?,
+    val todayNote: String,
+    val isBodyweight: Boolean,
+    val isTimed: Boolean
+)
+
+data class ExerciseProgressGroup(
+    val key: String,
+    val name: String,
+    val isBodyweight: Boolean,
+    val isTimed: Boolean,
+    val entries: List<ExerciseProgressEntry>,
+    val deltaWeightKg: Double?
+)
+
+object SchedaHistoryFormatter {
+
+    fun filterLogsForScheda(
+        scheda: Mesocycle,
+        allLogs: List<WorkoutSessionLog>
+    ): List<WorkoutSessionLog> = allLogs
+        .filter { it.mesocycleId == scheda.id }
+        .sortedByDescending { it.completedAtEpochMs }
+
+    fun summarize(logs: List<WorkoutSessionLog>): SchedaHistorySummary {
+        if (logs.isEmpty()) {
+            return SchedaHistorySummary(
+                sessionsCount = 0,
+                totalSetsCompleted = 0,
+                totalVolumeKg = 0.0,
+                totalDurationSec = 0,
+                firstSessionEpochMs = null,
+                lastSessionEpochMs = null
+            )
+        }
+        var totalSets = 0
+        var totalVolume = 0.0
+        var totalDuration = 0
+        var minTs = Long.MAX_VALUE
+        var maxTs = Long.MIN_VALUE
+
+        logs.forEach { log ->
+            if (log.completedAtEpochMs < minTs) minTs = log.completedAtEpochMs
+            if (log.completedAtEpochMs > maxTs) maxTs = log.completedAtEpochMs
+            totalDuration += log.durationSec.coerceAtLeast(0)
+            log.exercises.forEach { ex ->
+                val effectiveSets = effectiveSetsOf(ex)
+                totalSets += effectiveSets.size
+                if (!ex.isBodyweight && !ex.isTimed) {
+                    effectiveSets.forEach { set ->
+                        val w = set.weightKg ?: 0.0
+                        val r = set.reps ?: 0
+                        if (w > 0.0 && r > 0) {
+                            totalVolume += w * r
+                        }
+                    }
+                }
+            }
+        }
+
+        return SchedaHistorySummary(
+            sessionsCount = logs.size,
+            totalSetsCompleted = totalSets,
+            totalVolumeKg = totalVolume,
+            totalDurationSec = totalDuration,
+            firstSessionEpochMs = if (minTs == Long.MAX_VALUE) null else minTs,
+            lastSessionEpochMs = if (maxTs == Long.MIN_VALUE) null else maxTs
+        )
+    }
+
+    fun groupByExercise(
+        scheda: Mesocycle,
+        logs: List<WorkoutSessionLog>
+    ): List<ExerciseProgressGroup> {
+        if (logs.isEmpty()) return emptyList()
+
+        val orderedKeys = LinkedHashSet<String>()
+        val allDays = scheda.templateDays + scheda.weeks.flatMap { it.days }
+        allDays.forEach { day ->
+            day.exercises.forEach { ex ->
+                orderedKeys.add(exerciseKey(ex.catalogId, ex.name))
+            }
+        }
+
+        val chronoLogs = logs.sortedBy { it.completedAtEpochMs }
+        val entriesByKey = LinkedHashMap<String, MutableList<ExerciseProgressEntry>>()
+        val metaByKey = LinkedHashMap<String, Triple<String, Boolean, Boolean>>()
+
+        chronoLogs.forEach { log ->
+            log.exercises.forEach { ex ->
+                val effective = effectiveSetsOf(ex)
+                if (effective.isEmpty()) return@forEach
+                val key = exerciseKey(ex.catalogId, ex.name)
+                orderedKeys.add(key)
+                metaByKey[key] = Triple(ex.name, ex.isBodyweight, ex.isTimed)
+                val maxWeight = if (ex.isBodyweight || ex.isTimed) null else effective.mapNotNull { it.weightKg }.maxOrNull()
+                val bestRir = effective.mapNotNull { it.rir }.minOrNull()
+                val summary = formatCompactExerciseSets(ex, effective)
+                entriesByKey.getOrPut(key) { mutableListOf() }.add(
+                    ExerciseProgressEntry(
+                        sessionId = log.id,
+                        completedAtEpochMs = log.completedAtEpochMs,
+                        weekNumber = log.weekNumber,
+                        workoutName = log.workoutName,
+                        maxWeightKg = maxWeight,
+                        setsSummary = summary,
+                        bestRir = bestRir,
+                        todayNote = ex.todayNote.trim(),
+                        isBodyweight = ex.isBodyweight,
+                        isTimed = ex.isTimed
+                    )
+                )
+            }
+        }
+
+        return orderedKeys.mapNotNull { key ->
+            val entries = entriesByKey[key] ?: return@mapNotNull null
+            val (name, isBw, isTimed) = metaByKey[key] ?: return@mapNotNull null
+            val firstW = entries.firstOrNull { it.maxWeightKg != null }?.maxWeightKg
+            val lastW = entries.lastOrNull { it.maxWeightKg != null }?.maxWeightKg
+            val delta = if (entries.size >= 2 && firstW != null && lastW != null) lastW - firstW else null
+            ExerciseProgressGroup(
+                key = key,
+                name = name,
+                isBodyweight = isBw,
+                isTimed = isTimed,
+                entries = entries,
+                deltaWeightKg = delta
+            )
+        }
+    }
+
+    fun formatSetLine(
+        ex: LoggedExercise,
+        set: LoggedSet,
+        effortScale: EffortScale
+    ): String = buildString {
+        if (ex.isTimed) {
+            append("${set.durationSec ?: set.reps ?: 0}s")
+        } else if (ex.isBodyweight) {
+            append("BW × ${set.reps ?: 0}")
+        } else {
+            val w = set.weightKg?.let { "${fmtNum(it)} kg" } ?: "—"
+            val r = set.reps?.toString() ?: "—"
+            append("$w × $r")
+        }
+        set.rir?.let { rir ->
+            val disp = EffortScaleConverter.toDisplayValue(rir, effortScale)
+            append(" · ${effortScale.name} ${EffortScaleConverter.formatEffortNumber(disp)}")
+        }
+    }
+
+    fun formatPlainText(
+        scheda: Mesocycle,
+        logs: List<WorkoutSessionLog>,
+        effortScale: EffortScale,
+        formatDate: (Long) -> String
+    ): String {
+        val summary = summarize(logs)
+        val sortedLogs = logs.sortedByDescending { it.completedAtEpochMs }
+        val groups = groupByExercise(scheda, logs)
+
+        return buildString {
+            appendLine("ARCHIVIO SCHEDA · ${scheda.name}")
+            if (summary.sessionsCount == 0) {
+                appendLine("Nessuna seduta registrata per questa scheda.")
+                return@buildString
+            }
+            val period = if (summary.firstSessionEpochMs != null && summary.lastSessionEpochMs != null) {
+                val first = formatDate(summary.firstSessionEpochMs)
+                val last = formatDate(summary.lastSessionEpochMs)
+                if (first == last) first else "$first → $last"
+            } else {
+                "—"
+            }
+            appendLine("Periodo: $period")
+            append("Sedute: ${summary.sessionsCount} · Serie: ${summary.totalSetsCompleted}")
+            if (summary.totalVolumeKg > 0.0) {
+                append(" · Volume: ${fmtNum(summary.totalVolumeKg, 0)} kg")
+            }
+            if (summary.totalDurationSec > 0) {
+                append(" · Tempo: ${fmtDuration(summary.totalDurationSec)}")
+            }
+            appendLine()
+
+            appendLine()
+            appendLine("=== SEDUTE SVOLTE ===")
+            sortedLogs.forEach { log ->
+                appendLine()
+                val weekTag = log.weekNumber?.let { " · S$it" } ?: ""
+                val durTag = if (log.durationSec > 0) " · ${fmtDuration(log.durationSec)}" else ""
+                appendLine("${formatDate(log.completedAtEpochMs)}$weekTag · ${log.workoutName}$durTag")
+                if (log.sessionNote.isNotBlank()) {
+                    appendLine("  Nota seduta: ${log.sessionNote.trim()}")
+                }
+                log.exercises.forEach { ex ->
+                    val effective = effectiveSetsOf(ex)
+                    if (effective.isEmpty()) return@forEach
+                    val setsTxt = effective.joinToString(" | ") { formatSetLine(ex, it, effortScale) }
+                    appendLine("  - ${ex.name}: $setsTxt")
+                    if (ex.todayNote.isNotBlank()) {
+                        appendLine("    Note: ${ex.todayNote.trim()}")
+                    }
+                }
+            }
+
+            if (groups.isNotEmpty()) {
+                appendLine()
+                appendLine("=== PROGRESSIONE PER ESERCIZIO ===")
+                groups.forEach { g ->
+                    val deltaTxt = g.deltaWeightKg?.let { d ->
+                        val sign = if (d >= 0) "+" else ""
+                        " ($sign${fmtNum(d)} kg)"
+                    } ?: ""
+                    appendLine()
+                    appendLine("${g.name}$deltaTxt")
+                    g.entries.forEach { e ->
+                        appendLine("  ${formatDate(e.completedAtEpochMs)}: ${e.setsSummary}")
+                    }
+                }
+            }
+        }.trimEnd()
+    }
+
+    fun formatPrintableHtml(
+        scheda: Mesocycle,
+        logs: List<WorkoutSessionLog>,
+        effortScale: EffortScale,
+        formatDate: (Long) -> String
+    ): String {
+        val summary = summarize(logs)
+        val sortedLogs = logs.sortedByDescending { it.completedAtEpochMs }
+        val groups = groupByExercise(scheda, logs)
+        val period = if (summary.firstSessionEpochMs != null && summary.lastSessionEpochMs != null) {
+            val first = formatDate(summary.firstSessionEpochMs)
+            val last = formatDate(summary.lastSessionEpochMs)
+            if (first == last) first else "$first &rarr; $last"
+        } else {
+            "&mdash;"
+        }
+
+        return buildString {
+            appendLine("<!DOCTYPE html><html lang=\"it\"><head><meta charset=\"UTF-8\">")
+            appendLine("<title>Archivio ${esc(scheda.name)}</title>")
+            appendLine(
+                """
+                <style>
+                  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #111827; margin: 20px; font-size: 12px; line-height: 1.45; }
+                  h1 { font-size: 20px; margin: 0 0 4px 0; }
+                  .sub { color: #6B7280; margin-bottom: 14px; }
+                  .kpis { display: flex; gap: 10px; margin-bottom: 18px; }
+                  .kpi { border: 1px solid #D1D5DB; border-radius: 8px; padding: 8px 12px; flex: 1; }
+                  .kpi-label { font-size: 10px; text-transform: uppercase; color: #6B7280; font-weight: 700; }
+                  .kpi-val { font-size: 15px; font-weight: 800; margin-top: 2px; }
+                  h2 { font-size: 14px; margin: 18px 0 8px 0; border-bottom: 2px solid #111827; padding-bottom: 3px; }
+                  .session { border: 1px solid #E5E7EB; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; page-break-inside: avoid; }
+                  .session-head { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+                  .note { color: #4B5563; font-style: italic; margin: 3px 0 6px 0; }
+                  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+                  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #F3F4F6; vertical-align: top; }
+                  th { font-size: 10px; text-transform: uppercase; color: #6B7280; }
+                  .delta { font-weight: 700; color: #059669; }
+                  .delta-neg { font-weight: 700; color: #DC2626; }
+                </style>
+                """.trimIndent()
+            )
+            appendLine("</head><body>")
+            appendLine("<h1>${esc(scheda.name)}</h1>")
+            appendLine("<div class=\"sub\">Archivio Scheda &middot; Periodo: $period</div>")
+            appendLine("<div class=\"kpis\">")
+            appendLine("<div class=\"kpi\"><div class=\"kpi-label\">Sedute</div><div class=\"kpi-val\">${summary.sessionsCount}</div></div>")
+            appendLine("<div class=\"kpi\"><div class=\"kpi-label\">Serie</div><div class=\"kpi-val\">${summary.totalSetsCompleted}</div></div>")
+            appendLine("<div class=\"kpi\"><div class=\"kpi-label\">Volume</div><div class=\"kpi-val\">${fmtNum(summary.totalVolumeKg, 0)} kg</div></div>")
+            appendLine("<div class=\"kpi\"><div class=\"kpi-label\">Tempo</div><div class=\"kpi-val\">${fmtDuration(summary.totalDurationSec)}</div></div>")
+            appendLine("</div>")
+
+            appendLine("<h2>Sedute svolte</h2>")
+            sortedLogs.forEach { log ->
+                val weekTag = log.weekNumber?.let { " &middot; S$it" } ?: ""
+                val durTag = if (log.durationSec > 0) " &middot; ${fmtDuration(log.durationSec)}" else ""
+                appendLine("<div class=\"session\">")
+                appendLine("<div class=\"session-head\">${esc(formatDate(log.completedAtEpochMs))}$weekTag &middot; ${esc(log.workoutName)}$durTag</div>")
+                if (log.sessionNote.isNotBlank()) {
+                    appendLine("<div class=\"note\">Nota seduta: ${esc(log.sessionNote.trim())}</div>")
+                }
+                appendLine("<table><tr><th>Esercizio</th><th>Serie svolte</th></tr>")
+                log.exercises.forEach { ex ->
+                    val effective = effectiveSetsOf(ex)
+                    if (effective.isEmpty()) return@forEach
+                    val setsHtml = effective.joinToString(" &nbsp;|&nbsp; ") { esc(formatSetLine(ex, it, effortScale)) }
+                    val noteHtml = if (ex.todayNote.isNotBlank()) "<div class=\"note\">${esc(ex.todayNote.trim())}</div>" else ""
+                    appendLine("<tr><td><strong>${esc(ex.name)}</strong>$noteHtml</td><td>$setsHtml</td></tr>")
+                }
+                appendLine("</table></div>")
+            }
+
+            if (groups.isNotEmpty()) {
+                appendLine("<h2>Progressione per esercizio</h2>")
+                groups.forEach { g ->
+                    val deltaHtml = g.deltaWeightKg?.let { d ->
+                        val cls = if (d >= 0) "delta" else "delta-neg"
+                        val sign = if (d >= 0) "+" else ""
+                        " <span class=\"$cls\">($sign${fmtNum(d)} kg)</span>"
+                    } ?: ""
+                    appendLine("<div class=\"session\">")
+                    appendLine("<div class=\"session-head\">${esc(g.name)}$deltaHtml</div>")
+                    appendLine("<table><tr><th>Data</th><th>Prestazione</th></tr>")
+                    g.entries.forEach { e ->
+                        appendLine("<tr><td>${esc(formatDate(e.completedAtEpochMs))}</td><td>${esc(e.setsSummary)}</td></tr>")
+                    }
+                    appendLine("</table></div>")
+                }
+            }
+
+            appendLine("</body></html>")
+        }
+    }
+
+    private fun effectiveSetsOf(ex: LoggedExercise): List<LoggedSet> {
+        val completed = ex.sets.filter { it.completed }
+        return if (completed.isNotEmpty()) completed else ex.sets
+    }
+
+    private fun exerciseKey(catalogId: String?, name: String): String =
+        catalogId?.takeIf { it.isNotBlank() } ?: name.trim().lowercase()
+
+    private fun formatCompactExerciseSets(ex: LoggedExercise, sets: List<LoggedSet>): String {
+        if (ex.isTimed) {
+            return sets.joinToString("·") { "${it.durationSec ?: it.reps ?: 0}s" }
+        }
+        val repsJoined = sets.joinToString("·") { (it.reps ?: 0).toString() }
+        if (ex.isBodyweight) {
+            return "BW × $repsJoined"
+        }
+        val weights = sets.mapNotNull { it.weightKg }.distinct()
+        return when {
+            weights.isEmpty() -> repsJoined
+            weights.size == 1 -> "${fmtNum(weights.first())} kg × $repsJoined"
+            else -> sets.joinToString(" | ") { s ->
+                val w = s.weightKg?.let { "${fmtNum(it)} kg" } ?: "—"
+                "$w × ${s.reps ?: 0}"
+            }
+        }
+    }
+
+    private fun fmtNum(value: Double, maxDecimals: Int = 2): String {
+        val factor = 10.0.pow(maxDecimals)
+        val rounded = round(value * factor) / factor
+        val asLong = rounded.toLong()
+        if (rounded == asLong.toDouble()) return asLong.toString()
+        val raw = rounded.toString()
+        val trimmed = if (raw.contains('.')) raw.trimEnd('0').trimEnd('.') else raw
+        return trimmed.replace('.', ',')
+    }
+
+    private fun fmtDuration(totalSec: Int): String {
+        val mins = (totalSec.coerceAtLeast(0) + 30) / 60
+        if (mins < 60) return "${mins} min"
+        val h = mins / 60
+        val m = mins % 60
+        return if (m == 0) "${h}h" else "${h}h ${m}m"
+    }
+
+    private fun esc(raw: String): String = raw
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+}

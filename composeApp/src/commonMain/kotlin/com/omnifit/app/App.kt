@@ -275,6 +275,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                 is OverlayRoute.Settings -> {
                     SettingsScreen(
                         preferences = preferences,
+                        logsCount = logs.size,
                         onBack = { overlay = OverlayRoute.None },
                         onUpdatePreferences = { updated -> scope.launch { deps.settings.updatePreferences { updated } } },
                         onExportBackup = { onReady ->
@@ -291,6 +292,22 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 onDone(result)
                             }
                         },
+                        onClearWorkoutLogs = {
+                            restTimerController.skip()
+                            scope.launch {
+                                deps.repository.clearAllWorkoutLogs()
+                                toastMessage = "Tutti gli allenamenti registrati sono stati eliminati."
+                            }
+                        },
+                        onClearAllData = {
+                            restTimerController.skip()
+                            scope.launch {
+                                deps.repository.clearAllLocalData()
+                                overlay = OverlayRoute.None
+                                currentTab = MainTab.OGGI
+                                toastMessage = "Tutti i dati locali sono stati eliminati."
+                            }
+                        },
                         onMessage = { toastMessage = it }
                     )
                 }
@@ -302,6 +319,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     } else {
                         SchedaOverviewScreen(
                             scheda = targetScheda,
+                            logs = logs,
                             effortScale = preferences.effortScale,
                             onBack = { overlay = OverlayRoute.None },
                             onEditScheda = if (targetScheda.source == WorkoutSource.PERSONAL) {

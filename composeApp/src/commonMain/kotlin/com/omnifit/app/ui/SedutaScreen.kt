@@ -1,5 +1,6 @@
 package com.omnifit.app.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omnifit.app.theme.LocalOmniFitTokens
@@ -325,6 +327,7 @@ fun SedutaScreen(
 
     val expandedDiaries = remember { mutableStateMapOf<String, Boolean>() }
     val todayNoteOpen = remember { mutableStateMapOf<String, Boolean>() }
+    val fixedNoteExpanded = remember { mutableStateMapOf<String, Boolean>() }
 
     val baseExercises = remember(draft.ref, personalSchede) {
         SessionStructureComparator.resolveBaseExercises(draft.ref, personalSchede)
@@ -546,9 +549,9 @@ fun SedutaScreen(
                                 }
                             }
 
-                            // First-line high-contrast prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target)
+                            // First-line unified target prescription pills (Sets×Reps, RIR/RPE, Rest, Tempo, BW, Target)
                             FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 val liveSets = exDraft.sets.size.coerceAtLeast(1)
@@ -558,7 +561,7 @@ fun SedutaScreen(
                                 } else {
                                     "$liveSets × $rawSpec"
                                 }
-                                SedutaPrescriptionPill(text = setsRepsLabel, primaryAccent = true)
+                                SedutaPrescriptionPill(text = setsRepsLabel)
 
                                 val effectiveTargetRir = ex.rirTarget
                                     ?: exDraft.sets.firstOrNull()?.prevRir
@@ -587,17 +590,32 @@ fun SedutaScreen(
                                 }
 
                                 if (isPt && !ex.ptTargetLabel.isNullOrBlank()) {
-                                    SedutaPrescriptionPill(text = "Target ${ex.ptTargetLabel!!.trim()}", primaryAccent = true)
+                                    SedutaPrescriptionPill(text = "Target ${ex.ptTargetLabel!!.trim()}")
                                 }
                             }
 
-                            // Note Level 2: Fixed technical note (read-only during the session; edit it from Modifica Scheda)
+                            // Note Level 2: Fixed technical note (read-only during session; collapsible to 1 line if multi-line)
                             if (ex.fixedNote.isNotBlank()) {
+                                val trimmedNote = ex.fixedNote.trim()
+                                val isExpanded = fixedNoteExpanded[ex.id] ?: false
+                                var hasOverflow by remember(ex.id, trimmedNote) { mutableStateOf(false) }
+                                val canExpand = hasOverflow || isExpanded || trimmedNote.contains('\n')
+
                                 Surface(
                                     color = t.surface2,
                                     shape = RoundedCornerShape(t.inputRadius),
                                     border = BorderStroke(1.dp, t.border),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(t.inputRadius))
+                                        .then(
+                                            if (canExpand) {
+                                                Modifier.clickable { fixedNoteExpanded[ex.id] = !isExpanded }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .animateContentSize()
                                 ) {
                                     Row(modifier = Modifier.height(IntrinsicSize.Min)) {
                                         Box(
@@ -607,22 +625,45 @@ fun SedutaScreen(
                                                 .background(t.accent.copy(alpha = 0.75f))
                                         )
                                         Column(
-                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = 11.dp, vertical = 8.dp),
                                             verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = if (isPt) "NOTA FISSA COACH" else "NOTA FISSA",
+                                                    color = t.muted,
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.6.sp
+                                                )
+                                                if (canExpand) {
+                                                    Text(
+                                                        text = if (isExpanded) "Chiudi ▴" else "Leggi tutto ▾",
+                                                        color = t.accent,
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
                                             Text(
-                                                text = if (isPt) "NOTA FISSA COACH" else "NOTA FISSA",
-                                                color = t.muted,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.6.sp
-                                            )
-                                            Text(
-                                                text = ex.fixedNote.trim(),
+                                                text = trimmedNote,
                                                 color = t.text,
                                                 fontSize = 13.sp,
                                                 fontWeight = FontWeight.Medium,
-                                                lineHeight = 18.sp
+                                                lineHeight = 18.sp,
+                                                maxLines = if (isExpanded) Int.MAX_VALUE else 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                onTextLayout = { layout ->
+                                                    if (!isExpanded && layout.hasVisualOverflow) {
+                                                        hasOverflow = true
+                                                    }
+                                                }
                                             )
                                         }
                                     }
@@ -1477,23 +1518,22 @@ private fun DiarySummaryLine(
 
 @Composable
 private fun SedutaPrescriptionPill(
-    text: String,
-    primaryAccent: Boolean = false
+    text: String
 ) {
     val t = LocalOmniFitTokens.current
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (primaryAccent) t.accentSoft else t.surface2,
+        color = t.accentSoft,
         border = BorderStroke(
-            width = if (primaryAccent) 1.5.dp else 1.dp,
-            color = if (primaryAccent) t.accent.copy(alpha = 0.7f) else t.border
+            width = 1.2.dp,
+            color = t.accent.copy(alpha = 0.65f)
         )
     ) {
         Text(
             text = text,
-            color = if (primaryAccent) t.accentSoftFg else t.text,
+            color = t.accentSoftFg,
             fontSize = 13.sp,
-            fontWeight = if (primaryAccent) FontWeight.ExtraBold else FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
         )
     }

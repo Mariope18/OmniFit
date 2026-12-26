@@ -352,7 +352,7 @@ fun ProfileScreen(
 
             // Discreet version footer (5 taps toggle coachEnabled for local testing prior to M5 Firebase)
             Text(
-                text = "OmniFit v0.4.10-test",
+                text = "OmniFit v0.4.11-test",
                 color = t.muted.copy(alpha = 0.65f),
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,

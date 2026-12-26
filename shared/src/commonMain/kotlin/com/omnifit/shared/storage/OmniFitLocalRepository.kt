@@ -200,4 +200,18 @@ class OmniFitLocalRepository(
 
         return snapshot
     }
+
+    suspend fun clearAllWorkoutLogs() {
+        workoutLogDao.clearAllLogs()
+        settings.saveActiveSessionDraft(null)
+    }
+
+    suspend fun clearAllLocalData() {
+        workoutLogDao.clearAllLogs()
+        programDao.clearAllTemplates()
+        programDao.clearAllMesocycles()
+        bodyMeasurementDao.clearAllMeasurements()
+        settings.saveActiveSessionDraft(null)
+        settings.setActivePersonalProgram(null)
+    }
 }
