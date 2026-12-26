@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
@@ -491,11 +490,6 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 TopBarIconButton(
-                                    icon = Icons.Rounded.CalendarMonth,
-                                    contentDescription = "Calendario",
-                                    onClick = { showCalendarDialog = true }
-                                )
-                                TopBarIconButton(
                                     icon = Icons.Rounded.Settings,
                                     contentDescription = "Impostazioni",
                                     onClick = { overlay = OverlayRoute.Settings }
@@ -516,7 +510,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
                             ) {
                                 when (currentTab) {
                                     MainTab.OGGI -> OggiScreen(
@@ -529,6 +523,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         logs = logs,
                                         lcaStatus = lcaStatus,
                                         onLcaChange = { lcaStatus = it },
+                                        onOpenCalendar = { showCalendarDialog = true },
                                         onSetActiveProgram = { sel ->
                                             scope.launch { deps.settings.setActivePersonalProgram(sel) }
                                             toastMessage = if (sel == null) {
