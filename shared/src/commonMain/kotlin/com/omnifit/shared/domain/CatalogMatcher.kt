@@ -72,11 +72,25 @@ object CatalogMatcher {
         muscleGroup: MuscleGroup? = null,
         subGroup: MuscleSubGroup? = null,
         equipment: EquipmentType? = null
-    ): List<CatalogExercise> = catalog.filter { ex ->
-        val matchMuscle = muscleGroup == null || ex.muscleGroup == muscleGroup
-        val matchSub = subGroup == null || ex.subGroup == subGroup
-        val matchEquip = equipment == null || ex.equipment == equipment
-        matchMuscle && matchSub && matchEquip && matchesSearch(ex, query)
+    ): List<CatalogExercise> {
+        val normQuery = normalizeSearchText(query)
+        val filtered = catalog.filter { ex ->
+            val matchMuscle = muscleGroup == null || ex.muscleGroup == muscleGroup
+            val matchSub = subGroup == null || ex.subGroup == subGroup
+            val matchEquip = equipment == null || ex.equipment == equipment
+            matchMuscle && matchSub && matchEquip && matchesSearch(ex, query)
+        }
+        if (normQuery.isEmpty()) return filtered
+        val tokens = normQuery.split(' ')
+        return filtered.sortedBy { ex ->
+            val normName = normalizeSearchText(ex.name)
+            when {
+                normName.startsWith(normQuery) -> 0
+                normName.contains(normQuery) -> 1
+                tokens.all { normName.contains(it) } -> 2
+                else -> 3
+            }
+        }
     }
 
     fun match(rawName: String, catalog: List<CatalogExercise>): CatalogExercise? {

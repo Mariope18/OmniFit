@@ -884,7 +884,7 @@ object DefaultCatalog {
         ),
 
         // ============================================================
-        // GAMBE — QUADRICIPITI (17)
+        // GAMBE — QUADRICIPITI (19)
         // ============================================================
         // Bilanciere (6)
         CatalogExercise(
@@ -936,7 +936,7 @@ object DefaultCatalog {
             subGroup = MuscleSubGroup.QUADRICIPITI,
             equipment = EquipmentType.BILANCIERE,
             isUnilateral = true,
-            aliases = listOf("smith machine lunge", "affondi smith machine", "split squat multipower")
+            aliases = listOf("smith machine lunge", "affondi smith machine")
         ),
         // Manubri (6)
         CatalogExercise(
@@ -963,7 +963,7 @@ object DefaultCatalog {
             subGroup = MuscleSubGroup.QUADRICIPITI,
             equipment = EquipmentType.MANUBRI,
             isUnilateral = true,
-            aliases = listOf("split squat", "affondi statici", "affondi da fermo", "static lunge")
+            aliases = listOf("affondi statici", "affondi da fermo", "static lunge")
         ),
         CatalogExercise(
             id = "affondi_indietro_manubri",
@@ -1025,7 +1025,25 @@ object DefaultCatalog {
             equipment = EquipmentType.MACCHINE,
             aliases = listOf("leg ext", "estensioni gambe")
         ),
-        // Corpo libero (1)
+        // Corpo libero (3)
+        CatalogExercise(
+            id = "squat_corpo_libero",
+            name = "Squat a corpo libero",
+            muscleGroup = MuscleGroup.GAMBE,
+            subGroup = MuscleSubGroup.QUADRICIPITI,
+            equipment = EquipmentType.CORPO_LIBERO,
+            isBodyweight = true,
+            aliases = listOf("air squat", "bodyweight squat", "squat bw")
+        ),
+        CatalogExercise(
+            id = "squat_jump",
+            name = "Squat Jump",
+            muscleGroup = MuscleGroup.GAMBE,
+            subGroup = MuscleSubGroup.QUADRICIPITI,
+            equipment = EquipmentType.CORPO_LIBERO,
+            isBodyweight = true,
+            aliases = listOf("jump squat", "squat saltato", "squat jump bw")
+        ),
         CatalogExercise(
             id = "step_up",
             name = "Step-Up",
