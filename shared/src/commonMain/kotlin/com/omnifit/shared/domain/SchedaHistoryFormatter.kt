@@ -5,6 +5,7 @@ import com.omnifit.shared.model.LoggedExercise
 import com.omnifit.shared.model.LoggedSet
 import com.omnifit.shared.model.Mesocycle
 import com.omnifit.shared.model.WorkoutSessionLog
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.round
 
@@ -22,7 +23,9 @@ data class ExerciseProgressEntry(
     val completedAtEpochMs: Long,
     val weekNumber: Int?,
     val workoutName: String,
+    val dayLabel: String? = null,
     val maxWeightKg: Double?,
+    val totalReps: Int? = null,
     val setsSummary: String,
     val bestRir: Double?,
     val todayNote: String,
@@ -36,10 +39,54 @@ data class ExerciseProgressGroup(
     val isBodyweight: Boolean,
     val isTimed: Boolean,
     val entries: List<ExerciseProgressEntry>,
-    val deltaWeightKg: Double?
+    val deltaWeightKg: Double?,
+    val deltaReps: Int? = null
 )
 
 object SchedaHistoryFormatter {
+    private val GIORNO_NUM_REGEX = Regex("\\bGiorno\\s+(\\d+)\\b", RegexOption.IGNORE_CASE)
+    private val DAY_INDEX_SUFFIX_REGEX = Regex("_[A-Za-z]_(\\d+)$")
+
+    fun formatSessionTitle(scheda: Mesocycle, log: WorkoutSessionLog): String {
+        val raw = log.workoutName.trim()
+        val schedaPrefix = "${scheda.name.trim()} · "
+        val withoutScheda = if (scheda.name.isNotBlank() && raw.startsWith(schedaPrefix, ignoreCase = true)) {
+            raw.drop(schedaPrefix.length).trim()
+        } else {
+            raw
+        }
+        val wk = log.weekNumber
+        if (wk == null) return withoutScheda.ifBlank { raw }
+        val weekTokenRegex = Regex("(^|\\s|·)S$wk(\\s|·|$)", RegexOption.IGNORE_CASE)
+        return if (weekTokenRegex.containsMatchIn(withoutScheda)) {
+            withoutScheda
+        } else {
+            "S$wk · ${withoutScheda.ifBlank { raw }}"
+        }
+    }
+
+    fun resolveShortDayLabel(scheda: Mesocycle, log: WorkoutSessionLog): String? {
+        val targetCanonical = ExerciseHistoryResolver.canonicalDayKey(log.workoutDayId)
+        val candidateLists = listOfNotNull(
+            log.weekNumber?.let { wk -> scheda.weeks.firstOrNull { it.weekNumber == wk }?.days },
+            scheda.weeks.firstOrNull()?.days,
+            scheda.templateDays
+        )
+        for (days in candidateLists) {
+            val idx = days.indexOfFirst { d ->
+                d.id == log.workoutDayId ||
+                    (targetCanonical.isNotEmpty() && ExerciseHistoryResolver.canonicalDayKey(d.id) == targetCanonical)
+            }
+            if (idx >= 0) return "G${idx + 1}"
+        }
+        GIORNO_NUM_REGEX.find(log.workoutName)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+            return "G$it"
+        }
+        DAY_INDEX_SUFFIX_REGEX.find(log.workoutDayId)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+            return "G${it + 1}"
+        }
+        return null
+    }
 
     fun filterLogsForScheda(
         scheda: Mesocycle,
@@ -113,6 +160,7 @@ object SchedaHistoryFormatter {
         val metaByKey = LinkedHashMap<String, Triple<String, Boolean, Boolean>>()
 
         chronoLogs.forEach { log ->
+            val dayLabel = resolveShortDayLabel(scheda, log)
             log.exercises.forEach { ex ->
                 val effective = effectiveSetsOf(ex)
                 if (effective.isEmpty()) return@forEach
@@ -120,6 +168,11 @@ object SchedaHistoryFormatter {
                 orderedKeys.add(key)
                 metaByKey[key] = Triple(ex.name, ex.isBodyweight, ex.isTimed)
                 val maxWeight = if (ex.isBodyweight || ex.isTimed) null else effective.mapNotNull { it.weightKg }.maxOrNull()
+                val totalReps = if (ex.isBodyweight && !ex.isTimed) {
+                    effective.mapNotNull { it.reps }.takeIf { it.isNotEmpty() }?.sum()
+                } else {
+                    null
+                }
                 val bestRir = effective.mapNotNull { it.rir }.minOrNull()
                 val summary = formatCompactExerciseSets(ex, effective)
                 entriesByKey.getOrPut(key) { mutableListOf() }.add(
@@ -128,7 +181,9 @@ object SchedaHistoryFormatter {
                         completedAtEpochMs = log.completedAtEpochMs,
                         weekNumber = log.weekNumber,
                         workoutName = log.workoutName,
+                        dayLabel = dayLabel,
                         maxWeightKg = maxWeight,
+                        totalReps = totalReps,
                         setsSummary = summary,
                         bestRir = bestRir,
                         todayNote = ex.todayNote.trim(),
@@ -144,14 +199,26 @@ object SchedaHistoryFormatter {
             val (name, isBw, isTimed) = metaByKey[key] ?: return@mapNotNull null
             val firstW = entries.firstOrNull { it.maxWeightKg != null }?.maxWeightKg
             val lastW = entries.lastOrNull { it.maxWeightKg != null }?.maxWeightKg
-            val delta = if (entries.size >= 2 && firstW != null && lastW != null) lastW - firstW else null
+            val deltaW = if (entries.size >= 2 && firstW != null && lastW != null) {
+                (lastW - firstW).takeIf { abs(it) > 1e-6 }
+            } else {
+                null
+            }
+            val firstReps = entries.firstOrNull { it.totalReps != null }?.totalReps
+            val lastReps = entries.lastOrNull { it.totalReps != null }?.totalReps
+            val deltaReps = if (isBw && !isTimed && entries.size >= 2 && firstReps != null && lastReps != null) {
+                (lastReps - firstReps).takeIf { it != 0 }
+            } else {
+                null
+            }
             ExerciseProgressGroup(
                 key = key,
                 name = name,
                 isBodyweight = isBw,
                 isTimed = isTimed,
                 entries = entries,
-                deltaWeightKg = delta
+                deltaWeightKg = deltaW,
+                deltaReps = deltaReps
             )
         }
     }
@@ -213,9 +280,9 @@ object SchedaHistoryFormatter {
             appendLine("=== SEDUTE SVOLTE ===")
             sortedLogs.forEach { log ->
                 appendLine()
-                val weekTag = log.weekNumber?.let { " · S$it" } ?: ""
+                val title = formatSessionTitle(scheda, log)
                 val durTag = if (log.durationSec > 0) " · ${fmtDuration(log.durationSec)}" else ""
-                appendLine("${formatDate(log.completedAtEpochMs)}$weekTag · ${log.workoutName}$durTag")
+                appendLine("${formatDate(log.completedAtEpochMs)} · $title$durTag")
                 if (log.sessionNote.isNotBlank()) {
                     appendLine("  Nota seduta: ${log.sessionNote.trim()}")
                 }
@@ -234,14 +301,23 @@ object SchedaHistoryFormatter {
                 appendLine()
                 appendLine("=== PROGRESSIONE PER ESERCIZIO ===")
                 groups.forEach { g ->
-                    val deltaTxt = g.deltaWeightKg?.let { d ->
-                        val sign = if (d >= 0) "+" else ""
-                        " ($sign${fmtNum(d)} kg)"
-                    } ?: ""
+                    val deltaTxt = when {
+                        g.deltaWeightKg != null -> {
+                            val sign = if (g.deltaWeightKg > 0) "+" else ""
+                            " ($sign${fmtNum(g.deltaWeightKg)} kg)"
+                        }
+                        g.deltaReps != null -> {
+                            val sign = if (g.deltaReps > 0) "+" else ""
+                            " ($sign${g.deltaReps} rep)"
+                        }
+                        else -> ""
+                    }
                     appendLine()
                     appendLine("${g.name}$deltaTxt")
                     g.entries.forEach { e ->
-                        appendLine("  ${formatDate(e.completedAtEpochMs)}: ${e.setsSummary}")
+                        val wkTag = e.weekNumber?.let { " · S$it" } ?: ""
+                        val dayTag = e.dayLabel?.let { " · $it" } ?: ""
+                        appendLine("  ${formatDate(e.completedAtEpochMs)}$wkTag$dayTag: ${e.setsSummary}")
                     }
                 }
             }
@@ -302,10 +378,10 @@ object SchedaHistoryFormatter {
 
             appendLine("<h2>Sedute svolte</h2>")
             sortedLogs.forEach { log ->
-                val weekTag = log.weekNumber?.let { " &middot; S$it" } ?: ""
+                val title = formatSessionTitle(scheda, log)
                 val durTag = if (log.durationSec > 0) " &middot; ${fmtDuration(log.durationSec)}" else ""
                 appendLine("<div class=\"session\">")
-                appendLine("<div class=\"session-head\">${esc(formatDate(log.completedAtEpochMs))}$weekTag &middot; ${esc(log.workoutName)}$durTag</div>")
+                appendLine("<div class=\"session-head\">${esc(formatDate(log.completedAtEpochMs))} &middot; ${esc(title)}$durTag</div>")
                 if (log.sessionNote.isNotBlank()) {
                     appendLine("<div class=\"note\">Nota seduta: ${esc(log.sessionNote.trim())}</div>")
                 }
@@ -323,16 +399,26 @@ object SchedaHistoryFormatter {
             if (groups.isNotEmpty()) {
                 appendLine("<h2>Progressione per esercizio</h2>")
                 groups.forEach { g ->
-                    val deltaHtml = g.deltaWeightKg?.let { d ->
-                        val cls = if (d >= 0) "delta" else "delta-neg"
-                        val sign = if (d >= 0) "+" else ""
-                        " <span class=\"$cls\">($sign${fmtNum(d)} kg)</span>"
-                    } ?: ""
+                    val deltaHtml = when {
+                        g.deltaWeightKg != null -> {
+                            val cls = if (g.deltaWeightKg > 0) "delta" else "delta-neg"
+                            val sign = if (g.deltaWeightKg > 0) "+" else ""
+                            " <span class=\"$cls\">($sign${fmtNum(g.deltaWeightKg)} kg)</span>"
+                        }
+                        g.deltaReps != null -> {
+                            val cls = if (g.deltaReps > 0) "delta" else "delta-neg"
+                            val sign = if (g.deltaReps > 0) "+" else ""
+                            " <span class=\"$cls\">($sign${g.deltaReps} rep)</span>"
+                        }
+                        else -> ""
+                    }
                     appendLine("<div class=\"session\">")
                     appendLine("<div class=\"session-head\">${esc(g.name)}$deltaHtml</div>")
                     appendLine("<table><tr><th>Data</th><th>Prestazione</th></tr>")
                     g.entries.forEach { e ->
-                        appendLine("<tr><td>${esc(formatDate(e.completedAtEpochMs))}</td><td>${esc(e.setsSummary)}</td></tr>")
+                        val wkTag = e.weekNumber?.let { " · S$it" } ?: ""
+                        val dayTag = e.dayLabel?.let { " · $it" } ?: ""
+                        appendLine("<tr><td>${esc("${formatDate(e.completedAtEpochMs)}$wkTag$dayTag")}</td><td>${esc(e.setsSummary)}</td></tr>")
                     }
                     appendLine("</table></div>")
                 }

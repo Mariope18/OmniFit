@@ -32,9 +32,25 @@ data class OneRmProgressPoint(
 )
 
 object ExerciseHistoryResolver {
+    private val WEEK_PREFIX_REGEX = Regex("^w\\d+_", RegexOption.IGNORE_CASE)
+
     fun canonicalKey(catalogId: String?, name: String): String {
         val cid = catalogId?.trim().orEmpty()
         return if (cid.isNotEmpty()) cid else "name:${CatalogMatcher.normalizeText(name)}"
+    }
+
+    /**
+     * Normalizes a workout day id so the same day slot across different weeks
+     * of a multi-week scheda (e.g. "w1_B_1" and "w2_B_1") shares the same key,
+     * while distinct days ("w1_A_0" vs "w1_B_1", or "free_A_0" vs "free_B_1") stay distinct.
+     */
+    fun canonicalDayKey(workoutDayId: String): String =
+        workoutDayId.trim().replaceFirst(WEEK_PREFIX_REGEX, "")
+
+    private fun matchesDayFilter(log: WorkoutSessionLog, mesocycleIdFilter: String?, workoutDayIdFilter: String?): Boolean {
+        val mesoOk = mesocycleIdFilter == null || log.mesocycleId == mesocycleIdFilter
+        val dayOk = workoutDayIdFilter == null || canonicalDayKey(log.workoutDayId) == canonicalDayKey(workoutDayIdFilter)
+        return mesoOk && dayOk
     }
 
     fun diaryForExercise(
@@ -47,10 +63,7 @@ object ExerciseHistoryResolver {
         val targetKey = canonicalKey(catalogId, name)
         return logs
             .asSequence()
-            .filter {
-                (mesocycleIdFilter == null || it.mesocycleId == mesocycleIdFilter) &&
-                    (workoutDayIdFilter == null || it.workoutDayId == workoutDayIdFilter)
-            }
+            .filter { matchesDayFilter(it, mesocycleIdFilter, workoutDayIdFilter) }
             .sortedBy { it.completedAtEpochMs }
             .mapNotNull { log ->
                 val matched = log.exercises.firstOrNull { ex ->
@@ -99,13 +112,16 @@ object ExerciseHistoryResolver {
 
     fun previousPlaceholdersForExercise(
         exercise: ProgramExercise,
-        logs: List<WorkoutSessionLog>
+        logs: List<WorkoutSessionLog>,
+        mesocycleIdFilter: String? = null,
+        workoutDayIdFilter: String? = null
     ): List<PreviousSetHint> {
         val targetKey = canonicalKey(exercise.catalogId, exercise.name)
         val count = exercise.setsCount.coerceAtLeast(1)
 
         val latestMatchedSets = logs
             .asSequence()
+            .filter { matchesDayFilter(it, mesocycleIdFilter, workoutDayIdFilter) }
             .sortedByDescending { it.completedAtEpochMs }
             .mapNotNull { log ->
                 log.exercises.firstOrNull { ex ->

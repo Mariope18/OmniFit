@@ -36,8 +36,14 @@ object ActiveDraftProgramSyncer {
             }
 
         if (!hasAnyProgress) {
+            val dayFilter = draft.ref.dayId ?: draft.ref.singleTemplateId
             val rebuiltExercises = targetDay.exercises.map { pe ->
-                val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
+                val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(
+                    exercise = pe,
+                    logs = logs,
+                    mesocycleIdFilter = draft.ref.mesocycleId,
+                    workoutDayIdFilter = dayFilter
+                )
                 ActiveExerciseDraft(
                     programExercise = pe,
                     sets = hints.mapIndexed { idx, h ->

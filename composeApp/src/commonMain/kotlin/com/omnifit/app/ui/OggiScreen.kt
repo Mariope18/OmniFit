@@ -530,7 +530,7 @@ private fun PersonalOggiContent(
                                     )
                                 }
                                 OmniFitPillButton(
-                                    text = if (isActive) "Vedi scheda" else "Vedi",
+                                    text = "Apri",
                                     onClick = { onViewScheda(scheda) },
                                     primary = false,
                                     modifier = Modifier.weight(1f)
@@ -591,7 +591,7 @@ private fun ActiveSchedaHeroCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Row 1: Compact header + dark neutral "Vedi" button
+            // Row 1: Compact header + dark neutral "Apri" button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -641,7 +641,7 @@ private fun ActiveSchedaHeroCard(
                     )
                 }
                 OmniFitPillButton(
-                    text = "Vedi",
+                    text = "Apri",
                     onClick = onViewScheda,
                     primary = false
                 )
