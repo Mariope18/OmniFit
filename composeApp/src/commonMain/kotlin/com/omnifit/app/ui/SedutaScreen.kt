@@ -65,6 +65,7 @@ import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitCard
 import com.omnifit.app.theme.OmniFitPillButton
 import com.omnifit.app.theme.OmniFitSectionLabel
+import com.omnifit.app.ui.components.CatalogFilterBar
 import com.omnifit.app.ui.components.KeypadField
 import com.omnifit.app.ui.components.QuickKeypadDialog
 import com.omnifit.app.ui.components.fmtClock
@@ -72,6 +73,7 @@ import com.omnifit.app.ui.components.fmtIt
 import com.omnifit.app.ui.components.fmtRestLabel
 import com.omnifit.app.ui.components.fmtShortDateIt
 import com.omnifit.app.ui.components.programExerciseFromCatalog
+import com.omnifit.shared.domain.CatalogMatcher
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.OneRmCalculator
@@ -84,9 +86,12 @@ import com.omnifit.shared.model.ActiveSetDraft
 import com.omnifit.shared.model.AppMode
 import com.omnifit.shared.model.CatalogExercise
 import com.omnifit.shared.model.EffortScale
+import com.omnifit.shared.model.EquipmentType
 import com.omnifit.shared.model.LoggedExercise
 import com.omnifit.shared.model.LoggedSet
 import com.omnifit.shared.model.Mesocycle
+import com.omnifit.shared.model.MuscleGroup
+import com.omnifit.shared.model.MuscleSubGroup
 import com.omnifit.shared.model.ProgramExercise
 import com.omnifit.shared.model.UserPreferences
 import com.omnifit.shared.model.UserProfile
@@ -675,7 +680,7 @@ fun SedutaScreen(
                             if (diaryRows.isNotEmpty()) {
                                 val firstRow = diaryRows.first()
                                 val lastRow = diaryRows.last()
-                                val deltaKg = if (!ex.isBodyweight && !ex.isTimed && firstRow.maxWeightKg != null && lastRow.maxWeightKg != null) {
+                                val deltaKg = if (!ex.isTimed && firstRow.maxWeightKg != null && lastRow.maxWeightKg != null) {
                                     lastRow.maxWeightKg!! - firstRow.maxWeightKg!!
                                 } else null
 
@@ -712,17 +717,13 @@ fun SedutaScreen(
                                         }
 
                                         if (!isDiaryOpen) {
-                                            DiarySummaryLine("Inizio (${fmtShortDateIt(firstRow.completedAtEpochMs)})", firstRow, ex.isBodyweight, t.muted)
+                                            DiarySummaryLine("Inizio (${fmtShortDateIt(firstRow.completedAtEpochMs)})", firstRow, ex.isBodyweight, ex.isTimed, t.muted)
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Text("Ultima (${fmtShortDateIt(lastRow.completedAtEpochMs)})", color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                                val valText = if (ex.isBodyweight || lastRow.maxWeightKg == null) {
-                                                    lastRow.repsSummary
-                                                } else {
-                                                    "${fmtIt(lastRow.maxWeightKg!!, 2)} kg × ${lastRow.repsSummary}"
-                                                }
+                                                val valText = formatDiaryRowValue(lastRow, ex.isBodyweight, ex.isTimed)
                                                 val deltaStr = if (deltaKg != null && deltaKg != 0.0) {
                                                     " (${if (deltaKg > 0) "+" else ""}${fmtIt(deltaKg, 1)} kg)"
                                                 } else ""
@@ -749,11 +750,7 @@ fun SedutaScreen(
                                                             val d = EffortScaleConverter.toDisplayValue(it, preferences.effortScale)
                                                             " @${EffortScaleConverter.formatEffortNumber(d)}"
                                                         }.orEmpty()
-                                                        val valStr = if (ex.isBodyweight || row.maxWeightKg == null) {
-                                                            row.repsSummary + rirDisp
-                                                        } else {
-                                                            "${fmtIt(row.maxWeightKg!!, 2)} kg × ${row.repsSummary}$rirDisp"
-                                                        }
+                                                        val valStr = formatDiaryRowValue(row, ex.isBodyweight, ex.isTimed) + rirDisp
                                                         Text(
                                                             text = valStr,
                                                             color = if (isLatest) t.text else t.muted,
@@ -833,7 +830,7 @@ fun SedutaScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("#", color = t.muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.width(22.dp))
-                                if (!ex.isBodyweight) {
+                                if (!ex.isTimed) {
                                     Text("kg", color = t.muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                                 }
                                 Text(if (ex.isTimed) "sec" else "reps", color = t.muted, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
@@ -861,10 +858,10 @@ fun SedutaScreen(
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.width(22.dp)
                                     )
-                                    if (!ex.isBodyweight) {
+                                    if (!ex.isTimed) {
                                         ValueCell(
-                                            actualText = s.weightKg?.let { fmtIt(it, 2) },
-                                            placeholderText = s.prevWeightKg?.let { fmtIt(it, 2) },
+                                            actualText = s.weightKg?.takeIf { it > 0.0 }?.let { fmtIt(it, 2) },
+                                            placeholderText = s.prevWeightKg?.takeIf { it > 0.0 }?.let { fmtIt(it, 2) } ?: "BW",
                                             onClick = { keypadTarget = KeypadTarget(exIdx, s.setNumber, KeypadField.KG) },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -908,17 +905,19 @@ fun SedutaScreen(
                                             )
                                             .clickable {
                                                 if (!s.completed) {
-                                                    val nextKg = if (ex.isBodyweight) null else (s.weightKg ?: s.prevWeightKg)
+                                                    val nextKg = if (ex.isTimed) {
+                                                        null
+                                                    } else {
+                                                        (s.weightKg ?: s.prevWeightKg)?.takeIf { it > 0.0 }
+                                                    }
                                                     val nextReps = s.reps ?: s.prevReps
                                                     val nextRir = s.rir ?: s.prevRir
-                                                    if (nextReps == null || (!ex.isBodyweight && nextKg == null)) {
-                                                        onMessage(if (ex.isTimed) "Inserisci i secondi svolti." else "Inserisci carico e ripetizioni.")
+                                                    if (nextReps == null) {
+                                                        onMessage(if (ex.isTimed) "Inserisci i secondi svolti." else "Inserisci le ripetizioni svolte.")
                                                         keypadTarget = KeypadTarget(
                                                             exIdx,
                                                             s.setNumber,
-                                                            if (!ex.isBodyweight && nextKg == null) KeypadField.KG
-                                                            else if (ex.isTimed) KeypadField.SECONDS
-                                                            else KeypadField.REPS
+                                                            if (ex.isTimed) KeypadField.SECONDS else KeypadField.REPS
                                                         )
                                                         return@clickable
                                                     }
@@ -1189,7 +1188,7 @@ fun SedutaScreen(
                         else item.copy(sets = item.sets.map { st ->
                             if (st.setNumber != target.setNumber) st
                             else when (target.field) {
-                                KeypadField.KG -> st.copy(weightKg = null)
+                                KeypadField.KG -> st.copy(weightKg = null, prevWeightKg = null)
                                 KeypadField.REPS, KeypadField.SECONDS -> st.copy(reps = null)
                                 KeypadField.EFFORT -> st.copy(rir = null)
                             }
@@ -1204,7 +1203,11 @@ fun SedutaScreen(
                         else item.copy(sets = item.sets.map { st ->
                             if (st.setNumber != target.setNumber) st
                             else when (target.field) {
-                                KeypadField.KG -> st.copy(weightKg = value)
+                                KeypadField.KG -> if (value <= 0.0) {
+                                    st.copy(weightKg = null, prevWeightKg = null)
+                                } else {
+                                    st.copy(weightKg = value)
+                                }
                                 KeypadField.REPS, KeypadField.SECONDS -> st.copy(reps = value.toInt())
                                 KeypadField.EFFORT -> st.copy(rir = value)
                             }
@@ -1220,9 +1223,17 @@ fun SedutaScreen(
     // Add exercise live dialog
     if (showAddLiveDialog) {
         var liveSearch by remember { mutableStateOf("") }
-        val filteredLiveCatalog = catalog.filter { cat ->
-            val q = liveSearch.trim().lowercase()
-            q.isEmpty() || cat.name.lowercase().contains(q)
+        var liveMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
+        var liveSubGroup by remember { mutableStateOf<MuscleSubGroup?>(null) }
+        var liveEquipment by remember { mutableStateOf<EquipmentType?>(null) }
+        val filteredLiveCatalog = remember(catalog, liveSearch, liveMuscle, liveSubGroup, liveEquipment) {
+            CatalogMatcher.filterCatalog(
+                catalog = catalog,
+                query = liveSearch,
+                muscleGroup = liveMuscle,
+                subGroup = liveSubGroup,
+                equipment = liveEquipment
+            )
         }
         AlertDialog(
             onDismissRequest = { showAddLiveDialog = false },
@@ -1230,25 +1241,20 @@ fun SedutaScreen(
             title = { Text("Aggiungi esercizio al volo", color = t.text, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = liveSearch,
-                        onValueChange = { liveSearch = it },
-                        placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(t.inputRadius),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = t.accent,
-                            unfocusedBorderColor = t.border,
-                            focusedTextColor = t.text,
-                            unfocusedTextColor = t.text,
-                            focusedContainerColor = t.surface2,
-                            unfocusedContainerColor = t.surface2
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    CatalogFilterBar(
+                        searchQuery = liveSearch,
+                        onSearchQueryChange = { liveSearch = it },
+                        selectedMuscle = liveMuscle,
+                        onSelectMuscle = { liveMuscle = it },
+                        selectedSubGroup = liveSubGroup,
+                        onSelectSubGroup = { liveSubGroup = it },
+                        selectedEquipment = liveEquipment,
+                        onSelectEquipment = { liveEquipment = it },
+                        resultCount = filteredLiveCatalog.size
                     )
                     Column(
                         modifier = Modifier
-                            .heightIn(max = 300.dp)
+                            .heightIn(max = 280.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -1298,7 +1304,7 @@ fun SedutaScreen(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(cat.name, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                         Text(
-                                            text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
+                                            text = "${cat.groupSummaryLabel()} · ${cat.equipment.label}" +
                                                 if (alreadyIn) " · ✓ Nella seduta" else "",
                                             color = if (alreadyIn) t.ok else t.muted,
                                             fontSize = 11.sp
@@ -1450,7 +1456,7 @@ fun SedutaScreen(
                                     sets = completed.map { st ->
                                         LoggedSet(
                                             setNumber = st.setNumber,
-                                            weightKg = if (pe.isBodyweight) null else st.weightKg,
+                                            weightKg = if (pe.isTimed) null else st.weightKg?.takeIf { it > 0.0 },
                                             reps = if (pe.isTimed) null else st.reps,
                                             durationSec = if (pe.isTimed) st.reps else null,
                                             rir = st.rir,
@@ -1508,17 +1514,31 @@ private fun ValueCell(
     }
 }
 
+private fun formatDiaryRowValue(
+    row: com.omnifit.shared.domain.ExerciseDiaryRow,
+    isBw: Boolean,
+    isTimed: Boolean
+): String {
+    if (isTimed) return row.repsSummary
+    val w = row.maxWeightKg?.takeIf { it > 0.0 }
+    return when {
+        w == null -> "BW × ${row.repsSummary}"
+        isBw -> "BW +${fmtIt(w, 2)} kg × ${row.repsSummary}"
+        else -> "${fmtIt(w, 2)} kg × ${row.repsSummary}"
+    }
+}
+
 @Composable
 private fun DiarySummaryLine(
     prefix: String,
     row: com.omnifit.shared.domain.ExerciseDiaryRow,
     isBw: Boolean,
+    isTimed: Boolean,
     color: Color
 ) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(prefix, color = color, fontSize = 12.sp)
-        val txt = if (isBw || row.maxWeightKg == null) row.repsSummary else "${fmtIt(row.maxWeightKg!!, 2)} kg × ${row.repsSummary}"
-        Text(txt, color = color, fontSize = 12.sp)
+        Text(formatDiaryRowValue(row, isBw, isTimed), color = color, fontSize = 12.sp)
     }
 }
 

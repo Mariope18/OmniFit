@@ -1,6 +1,9 @@
 package com.omnifit.shared.domain
 
 import com.omnifit.shared.model.CatalogExercise
+import com.omnifit.shared.model.EquipmentType
+import com.omnifit.shared.model.MuscleGroup
+import com.omnifit.shared.model.MuscleSubGroup
 
 object CatalogMatcher {
     private const val MATCH_THRESHOLD = 0.65
@@ -11,7 +14,7 @@ object CatalogMatcher {
     private val nonAlphaNumRegex = Regex("[^a-z0-9\\s]")
     private val multiSpaceRegex = Regex("\\s+")
 
-    fun normalizeText(raw: String): String {
+    private fun stripAccentsLower(raw: String): String {
         val sb = StringBuilder(raw.length)
         for (ch in raw.lowercase()) {
             val mapped = when (ch) {
@@ -26,10 +29,54 @@ object CatalogMatcher {
             }
             sb.append(mapped)
         }
-        val cleaned = nonAlphaNumRegex.replace(sb.toString(), " ")
+        return nonAlphaNumRegex.replace(sb.toString(), " ")
+    }
+
+    fun normalizeText(raw: String): String {
+        val cleaned = stripAccentsLower(raw)
         val filtered = multiSpaceRegex.split(cleaned.trim())
             .filter { it.isNotEmpty() && it !in stopWords }
         return filtered.joinToString(" ")
+    }
+
+    fun normalizeSearchText(raw: String): String =
+        multiSpaceRegex.split(stripAccentsLower(raw).trim())
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+
+    fun matchesSearch(exercise: CatalogExercise, query: String): Boolean {
+        val normQuery = normalizeSearchText(query)
+        if (normQuery.isEmpty()) return true
+        val tokens = normQuery.split(' ')
+        val haystack = buildString {
+            append(normalizeSearchText(exercise.name))
+            exercise.aliases.forEach { alias ->
+                append(' ')
+                append(normalizeSearchText(alias))
+            }
+            append(' ')
+            append(normalizeSearchText(exercise.muscleGroup.label))
+            exercise.subGroup?.let { sg ->
+                append(' ')
+                append(normalizeSearchText(sg.label))
+            }
+            append(' ')
+            append(normalizeSearchText(exercise.equipment.label))
+        }
+        return tokens.all { token -> haystack.contains(token) }
+    }
+
+    fun filterCatalog(
+        catalog: List<CatalogExercise>,
+        query: String = "",
+        muscleGroup: MuscleGroup? = null,
+        subGroup: MuscleSubGroup? = null,
+        equipment: EquipmentType? = null
+    ): List<CatalogExercise> = catalog.filter { ex ->
+        val matchMuscle = muscleGroup == null || ex.muscleGroup == muscleGroup
+        val matchSub = subGroup == null || ex.subGroup == subGroup
+        val matchEquip = equipment == null || ex.equipment == equipment
+        matchMuscle && matchSub && matchEquip && matchesSearch(ex, query)
     }
 
     fun match(rawName: String, catalog: List<CatalogExercise>): CatalogExercise? {

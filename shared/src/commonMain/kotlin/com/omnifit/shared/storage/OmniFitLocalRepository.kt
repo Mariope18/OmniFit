@@ -62,6 +62,7 @@ class OmniFitLocalRepository(
         programDao.observeMesocyclesBySource(source.name).map { rows -> rows.map { it.toDomain() } }
 
     suspend fun ensureDefaultCatalogSeeded() {
+        catalogDao.deleteAllDefault()
         catalogDao.upsertAll(DefaultCatalog.exercises.map { it.toEntity() })
     }
 

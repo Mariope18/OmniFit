@@ -206,4 +206,50 @@ class SchedaHistoryFormatterTest {
         assertEquals(null, panca.deltaWeightKg)
         assertEquals(null, panca.deltaReps)
     }
+
+    @Test
+    fun formatsMixedBodyweightAndWeightedSetsWithinSameSession() {
+        val mixedLog = WorkoutSessionLog(
+            id = "mix1",
+            source = WorkoutSource.PERSONAL,
+            mesocycleId = "scheda_1",
+            weekNumber = 1,
+            workoutDayId = "day_a",
+            workoutName = "Forza",
+            startedAtEpochMs = 1_000L,
+            completedAtEpochMs = 2_000L,
+            durationSec = 1800,
+            exercises = listOf(
+                LoggedExercise(
+                    exerciseId = "tr1",
+                    catalogId = "trazioni",
+                    name = "Trazioni alla sbarra presa prona",
+                    isBodyweight = true,
+                    sets = listOf(
+                        LoggedSet(1, weightKg = null, reps = 10, completed = true),
+                        LoggedSet(2, weightKg = 10.0, reps = 8, completed = true)
+                    )
+                ),
+                LoggedExercise(
+                    exerciseId = "gs1",
+                    catalogId = "goblet_squat",
+                    name = "Goblet Squat",
+                    isBodyweight = false,
+                    sets = listOf(
+                        LoggedSet(1, weightKg = null, reps = 12, completed = true),
+                        LoggedSet(2, weightKg = 16.0, reps = 10, completed = true)
+                    )
+                )
+            )
+        )
+
+        val groups = SchedaHistoryFormatter.groupByExercise(scheda, listOf(mixedLog))
+        val trazioni = groups.first { it.name.startsWith("Trazioni") }
+        assertEquals("BW × 10 | BW +10 kg × 8", trazioni.entries.first().setsSummary)
+        assertEquals(10.0, trazioni.entries.first().maxWeightKg)
+
+        val goblet = groups.first { it.name == "Goblet Squat" }
+        assertEquals("BW × 12 | 16 kg × 10", goblet.entries.first().setsSummary)
+        assertEquals(16.0, goblet.entries.first().maxWeightKg)
+    }
 }

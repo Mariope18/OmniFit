@@ -63,12 +63,14 @@ import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitPillButton
 import com.omnifit.app.theme.OmniFitSectionLabel
 import com.omnifit.app.theme.OmniFitSegmentedRow
+import com.omnifit.shared.domain.CatalogMatcher
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.KeepWorkoutParser
 import com.omnifit.shared.model.CatalogExercise
 import com.omnifit.shared.model.EffortScale
 import com.omnifit.shared.model.EquipmentType
 import com.omnifit.shared.model.MuscleGroup
+import com.omnifit.shared.model.MuscleSubGroup
 import com.omnifit.shared.model.ProgramExercise
 import com.omnifit.shared.model.WorkoutDayTemplate
 import kotlinx.datetime.Clock
@@ -113,12 +115,15 @@ fun WorkoutExerciseEditor(
     var showCatalog by remember { mutableStateOf(false) }
     var showImport by remember { mutableStateOf(false) }
     var catSearch by remember { mutableStateOf("") }
-    var catFilter by remember { mutableStateOf("Tutti") }
+    var catMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
+    var catSubGroup by remember { mutableStateOf<MuscleSubGroup?>(null) }
+    var catEquipment by remember { mutableStateOf<EquipmentType?>(null) }
     var showCustomForm by remember { mutableStateOf(false) }
     var lastAddedName by remember { mutableStateOf<String?>(null) }
 
     var cxName by remember { mutableStateOf("") }
-    var cxMuscle by remember { mutableStateOf(MuscleGroup.SPINTA) }
+    var cxMuscle by remember { mutableStateOf(MuscleGroup.PETTO) }
+    var cxSubGroup by remember { mutableStateOf<MuscleSubGroup?>(null) }
     var cxEquip by remember { mutableStateOf(EquipmentType.MANUBRI) }
     var cxTimed by remember { mutableStateOf(false) }
     var cxUni by remember { mutableStateOf(false) }
@@ -142,7 +147,7 @@ fun WorkoutExerciseEditor(
                 val newCat = CatalogExercise(
                     id = customId,
                     name = p.name,
-                    muscleGroup = MuscleGroup.ALTRO,
+                    muscleGroup = MuscleGroup.PETTO,
                     equipment = if (p.isBodyweight) EquipmentType.CORPO_LIBERO else EquipmentType.ALTRO,
                     isUnilateral = p.isUnilateral,
                     isTimed = p.isTimed,
@@ -472,12 +477,14 @@ fun WorkoutExerciseEditor(
 
             // Catalog Picker Modal Dialog (isolated scroll + exclusive + Nuovo view)
             if (showCatalog) {
-                val filterOptions = listOf("Tutti", "Gambe", "Spinta", "Tirata", "Core", "Manubri", "Corpo libero", "Bilanciere")
-                val filteredCatalog = catalog.filter { c ->
-                    val q = catSearch.trim().lowercase()
-                    val matchQ = q.isEmpty() || c.name.lowercase().contains(q)
-                    val matchF = catFilter == "Tutti" || c.muscleGroup.label == catFilter || c.equipment.label == catFilter
-                    matchQ && matchF
+                val filteredCatalog = remember(catalog, catSearch, catMuscle, catSubGroup, catEquipment) {
+                    CatalogMatcher.filterCatalog(
+                        catalog = catalog,
+                        query = catSearch,
+                        muscleGroup = catMuscle,
+                        subGroup = catSubGroup,
+                        equipment = catEquipment
+                    )
                 }
 
                 Dialog(
@@ -574,12 +581,34 @@ fun WorkoutExerciseEditor(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            listOf(MuscleGroup.SPINTA, MuscleGroup.TIRATA, MuscleGroup.GAMBE, MuscleGroup.CORE).forEach { m ->
+                                            MuscleGroup.entries.forEach { m ->
                                                 FilterChipPill(
                                                     label = m.label,
                                                     selected = cxMuscle == m,
-                                                    onClick = { cxMuscle = m }
+                                                    onClick = {
+                                                        cxMuscle = m
+                                                        val subs = m.subGroups()
+                                                        cxSubGroup = if (cxSubGroup in subs) cxSubGroup else subs.firstOrNull()
+                                                    }
                                                 )
+                                            }
+                                        }
+                                    }
+                                    val cxSubOptions = cxMuscle.subGroups()
+                                    if (cxSubOptions.isNotEmpty()) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OmniFitSectionLabel("Sotto-gruppo")
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                cxSubOptions.forEach { sg ->
+                                                    FilterChipPill(
+                                                        label = sg.label,
+                                                        selected = cxSubGroup == sg,
+                                                        onClick = { cxSubGroup = sg }
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -589,7 +618,15 @@ fun WorkoutExerciseEditor(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            listOf(EquipmentType.MANUBRI, EquipmentType.CORPO_LIBERO, EquipmentType.BILANCIERE, EquipmentType.MACCHINE, EquipmentType.CAVI).forEach { eq ->
+                                            listOf(
+                                                EquipmentType.BILANCIERE,
+                                                EquipmentType.MANUBRI,
+                                                EquipmentType.MACCHINE,
+                                                EquipmentType.CAVI,
+                                                EquipmentType.CORPO_LIBERO,
+                                                EquipmentType.KETTLEBELL,
+                                                EquipmentType.ELASTICI
+                                            ).forEach { eq ->
                                                 FilterChipPill(
                                                     label = eq.label,
                                                     selected = cxEquip == eq,
@@ -630,6 +667,7 @@ fun WorkoutExerciseEditor(
                                                 id = slugifyId("cx", clean, now),
                                                 name = clean,
                                                 muscleGroup = cxMuscle,
+                                                subGroup = cxSubGroup?.takeIf { it.parent == cxMuscle },
                                                 equipment = cxEquip,
                                                 isUnilateral = cxUni,
                                                 isTimed = cxTimed,
@@ -649,29 +687,18 @@ fun WorkoutExerciseEditor(
                                     )
                                 }
                             } else {
-                                // Catalog browse & pick view with isolated LazyColumn
-                                OutlinedTextField(
-                                    value = catSearch,
-                                    onValueChange = { catSearch = it },
-                                    placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(t.inputRadius),
-                                    colors = fieldColors,
-                                    modifier = Modifier.fillMaxWidth()
+                                // Catalog browse & pick view with unified filters and isolated LazyColumn
+                                CatalogFilterBar(
+                                    searchQuery = catSearch,
+                                    onSearchQueryChange = { catSearch = it },
+                                    selectedMuscle = catMuscle,
+                                    onSelectMuscle = { catMuscle = it },
+                                    selectedSubGroup = catSubGroup,
+                                    onSelectSubGroup = { catSubGroup = it },
+                                    selectedEquipment = catEquipment,
+                                    onSelectEquipment = { catEquipment = it },
+                                    resultCount = filteredCatalog.size
                                 )
-
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    filterOptions.forEach { f ->
-                                        FilterChipPill(
-                                            label = f,
-                                            selected = catFilter == f,
-                                            onClick = { catFilter = f }
-                                        )
-                                    }
-                                }
 
                                 // Immediate visual confirmation inside Dialog (above the list)
                                 lastAddedName?.let { added ->
@@ -745,8 +772,8 @@ fun WorkoutExerciseEditor(
                                                         }
                                                     }
                                                     Text(
-                                                        text = "${cat.muscleGroup.label} · ${cat.equipment.label}" +
-                                                            (if (cat.isUnilateral) " · Uni" else "") +
+                                                        text = "${cat.groupSummaryLabel()} · ${cat.equipment.label}" +
+                                                            (if (cat.isUnilateral) " · Dx/Sx" else "") +
                                                             (if (cat.isTimed) " · Tempo" else ""),
                                                         color = t.muted,
                                                         fontSize = 11.sp

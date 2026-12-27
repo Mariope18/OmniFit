@@ -119,7 +119,7 @@ object SchedaHistoryFormatter {
             log.exercises.forEach { ex ->
                 val effectiveSets = effectiveSetsOf(ex)
                 totalSets += effectiveSets.size
-                if (!ex.isBodyweight && !ex.isTimed) {
+                if (!ex.isTimed) {
                     effectiveSets.forEach { set ->
                         val w = set.weightKg ?: 0.0
                         val r = set.reps ?: 0
@@ -167,8 +167,12 @@ object SchedaHistoryFormatter {
                 val key = exerciseKey(ex.catalogId, ex.name)
                 orderedKeys.add(key)
                 metaByKey[key] = Triple(ex.name, ex.isBodyweight, ex.isTimed)
-                val maxWeight = if (ex.isBodyweight || ex.isTimed) null else effective.mapNotNull { it.weightKg }.maxOrNull()
-                val totalReps = if (ex.isBodyweight && !ex.isTimed) {
+                val maxWeight = if (ex.isTimed) {
+                    null
+                } else {
+                    effective.mapNotNull { it.weightKg?.takeIf { w -> w > 0.0 } }.maxOrNull()
+                }
+                val totalReps = if (!ex.isTimed) {
                     effective.mapNotNull { it.reps }.takeIf { it.isNotEmpty() }?.sum()
                 } else {
                     null
@@ -197,16 +201,16 @@ object SchedaHistoryFormatter {
         return orderedKeys.mapNotNull { key ->
             val entries = entriesByKey[key] ?: return@mapNotNull null
             val (name, isBw, isTimed) = metaByKey[key] ?: return@mapNotNull null
-            val firstW = entries.firstOrNull { it.maxWeightKg != null }?.maxWeightKg
-            val lastW = entries.lastOrNull { it.maxWeightKg != null }?.maxWeightKg
-            val deltaW = if (entries.size >= 2 && firstW != null && lastW != null) {
-                (lastW - firstW).takeIf { abs(it) > 1e-6 }
+            val weightedEntries = entries.mapNotNull { it.maxWeightKg }
+            val deltaW = if (weightedEntries.size >= 2) {
+                (weightedEntries.last() - weightedEntries.first()).takeIf { abs(it) > 1e-6 }
             } else {
                 null
             }
+            val allUnweighted = entries.all { it.maxWeightKg == null }
             val firstReps = entries.firstOrNull { it.totalReps != null }?.totalReps
             val lastReps = entries.lastOrNull { it.totalReps != null }?.totalReps
-            val deltaReps = if (isBw && !isTimed && entries.size >= 2 && firstReps != null && lastReps != null) {
+            val deltaReps = if (allUnweighted && !isTimed && entries.size >= 2 && firstReps != null && lastReps != null) {
                 (lastReps - firstReps).takeIf { it != 0 }
             } else {
                 null
@@ -228,14 +232,18 @@ object SchedaHistoryFormatter {
         set: LoggedSet,
         effortScale: EffortScale
     ): String = buildString {
+        val w = set.weightKg?.takeIf { it > 0.0 }
         if (ex.isTimed) {
             append("${set.durationSec ?: set.reps ?: 0}s")
-        } else if (ex.isBodyweight) {
-            append("BW × ${set.reps ?: 0}")
-        } else {
-            val w = set.weightKg?.let { "${fmtNum(it)} kg" } ?: "—"
+        } else if (w != null) {
             val r = set.reps?.toString() ?: "—"
-            append("$w × $r")
+            if (ex.isBodyweight) {
+                append("BW +${fmtNum(w)} kg × $r")
+            } else {
+                append("${fmtNum(w)} kg × $r")
+            }
+        } else {
+            append("BW × ${set.reps ?: 0}")
         }
         set.rir?.let { rir ->
             val disp = EffortScaleConverter.toDisplayValue(rir, effortScale)
@@ -441,16 +449,22 @@ object SchedaHistoryFormatter {
             return sets.joinToString("·") { "${it.durationSec ?: it.reps ?: 0}s" }
         }
         val repsJoined = sets.joinToString("·") { (it.reps ?: 0).toString() }
-        if (ex.isBodyweight) {
-            return "BW × $repsJoined"
-        }
-        val weights = sets.mapNotNull { it.weightKg }.distinct()
+        val normalizedWeights = sets.map { it.weightKg?.takeIf { w -> w > 0.0 } }
+        val distinctWeights = normalizedWeights.distinct()
         return when {
-            weights.isEmpty() -> repsJoined
-            weights.size == 1 -> "${fmtNum(weights.first())} kg × $repsJoined"
+            distinctWeights.size == 1 && distinctWeights.first() == null -> "BW × $repsJoined"
+            distinctWeights.size == 1 && distinctWeights.first() != null -> {
+                val w = distinctWeights.first()!!
+                if (ex.isBodyweight) "BW +${fmtNum(w)} kg × $repsJoined" else "${fmtNum(w)} kg × $repsJoined"
+            }
             else -> sets.joinToString(" | ") { s ->
-                val w = s.weightKg?.let { "${fmtNum(it)} kg" } ?: "—"
-                "$w × ${s.reps ?: 0}"
+                val w = s.weightKg?.takeIf { it > 0.0 }
+                val r = s.reps ?: 0
+                when {
+                    w == null -> "BW × $r"
+                    ex.isBodyweight -> "BW +${fmtNum(w)} kg × $r"
+                    else -> "${fmtNum(w)} kg × $r"
+                }
             }
         }
     }

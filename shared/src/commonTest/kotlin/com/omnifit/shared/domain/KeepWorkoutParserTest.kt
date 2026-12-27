@@ -44,7 +44,7 @@ class KeepWorkoutParserTest {
         assertEquals(60, ex.restSec)
 
         val serialized = KeepWorkoutParser.serializeToKeepText(listOf(ex.toProgramExercise("e1")))
-        assertEquals("Curl bicipiti manubri 12/10/8 rec 1'", serialized)
+        assertEquals("Curl manubri 12/10/8 rec 1'", serialized)
         assertFalse(serialized.contains("3x12/10/8"))
     }
 

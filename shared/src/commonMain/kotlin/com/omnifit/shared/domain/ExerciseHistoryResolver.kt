@@ -75,10 +75,10 @@ object ExerciseHistoryResolver {
                     return@mapNotNull null
                 }
 
-                val maxWeightKg = if (matched.isBodyweight) {
+                val maxWeightKg = if (matched.isTimed) {
                     null
                 } else {
-                    completedSets.mapNotNull { it.weightKg }.maxOrNull()
+                    completedSets.mapNotNull { it.weightKg?.takeIf { w -> w > 0.0 } }.maxOrNull()
                 }
                 val repsSummary = completedSets.joinToString("·") { set ->
                     if (matched.isTimed) {
@@ -133,7 +133,7 @@ object ExerciseHistoryResolver {
         if (latestMatchedSets == null) {
             return (1..count).map {
                 PreviousSetHint(
-                    weightKg = if (exercise.isBodyweight) null else exercise.previousWeightHintKg,
+                    weightKg = if (exercise.isTimed) null else exercise.previousWeightHintKg?.takeIf { it > 0.0 },
                     reps = null,
                     rir = exercise.rirTarget
                 )
@@ -152,7 +152,7 @@ object ExerciseHistoryResolver {
                 set.reps
             }
             PreviousSetHint(
-                weightKg = if (exercise.isBodyweight || loggedEx.isBodyweight) null else set.weightKg,
+                weightKg = if (exercise.isTimed || loggedEx.isTimed) null else set.weightKg?.takeIf { it > 0.0 },
                 reps = repOrSec,
                 rir = set.rir ?: exercise.rirTarget
             )
