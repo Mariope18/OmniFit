@@ -38,7 +38,7 @@ class CatalogMatcherTest {
     @Test
     fun catalogHasUniqueIdsAndPreservesLegacyIds() {
         val catalog = DefaultCatalog.exercises
-        assertEquals(159, catalog.size)
+        assertEquals(161, catalog.size)
         assertEquals(catalog.size, catalog.map { it.id }.toSet().size)
 
         val legacyIds = listOf(
@@ -95,5 +95,22 @@ class CatalogMatcherTest {
         assertEquals(MuscleGroup.PETTO, decoded.muscleGroup)
         assertEquals(MuscleGroup.DORSO, MuscleGroup.fromStored("TIRATA"))
         assertEquals(MuscleGroup.ADDOME, MuscleGroup.fromStored("CORE"))
+    }
+
+    @Test
+    fun searchRanksNamePrefixFirstAndExcludesRemovedSplitSquatAliases() {
+        val catalog = DefaultCatalog.exercises.sortedBy { it.name }
+        val squatResults = CatalogMatcher.filterCatalog(catalog, query = "squat")
+        val ids = squatResults.map { it.id }
+
+        assertTrue("squat_corpo_libero" in ids)
+        assertTrue("squat_jump" in ids)
+        assertTrue("affondi_multipower" !in ids)
+        assertTrue("affondi_sul_posto_manubri" !in ids)
+
+        // All names starting with "Squat" must come before "Front Squat" / "Goblet Squat" / "Hack Squat"
+        val firstNonPrefixIdx = squatResults.indexOfFirst { !it.name.lowercase().startsWith("squat") }
+        val lastPrefixIdx = squatResults.indexOfLast { it.name.lowercase().startsWith("squat") }
+        assertTrue(lastPrefixIdx < firstNonPrefixIdx)
     }
 }
