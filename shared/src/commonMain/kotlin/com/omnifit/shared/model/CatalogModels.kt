@@ -629,7 +629,7 @@ object DefaultCatalog {
         // ============================================================
         // BRACCIA — BICIPITI (13)
         // ============================================================
-        // Bilanciere (3)
+        // Bilanciere (4)
         CatalogExercise(
             id = "curl_bilanciere",
             name = "Curl bilanciere (dritto)",
@@ -653,6 +653,14 @@ object DefaultCatalog {
             subGroup = MuscleSubGroup.BICIPITI,
             equipment = EquipmentType.BILANCIERE,
             aliases = listOf("reverse curl", "curl presa prona")
+        ),
+        CatalogExercise(
+            id = "curl_panca_scott_ez",
+            name = "Curl alla panca Scott bilanciere EZ",
+            muscleGroup = MuscleGroup.BRACCIA,
+            subGroup = MuscleSubGroup.BICIPITI,
+            equipment = EquipmentType.BILANCIERE,
+            aliases = listOf("preacher curl", "panca scott", "scott curl", "curl scott bilanciere")
         ),
         // Manubri (5)
         CatalogExercise(
@@ -696,15 +704,7 @@ object DefaultCatalog {
             equipment = EquipmentType.MANUBRI,
             aliases = listOf("spider curl")
         ),
-        // Macchine (2)
-        CatalogExercise(
-            id = "curl_panca_scott_macchina",
-            name = "Curl alla panca Scott (macchina)",
-            muscleGroup = MuscleGroup.BRACCIA,
-            subGroup = MuscleSubGroup.BICIPITI,
-            equipment = EquipmentType.MACCHINE,
-            aliases = listOf("preacher curl", "panca scott", "scott curl")
-        ),
+        // Macchine (1)
         CatalogExercise(
             id = "biceps_curl_machine",
             name = "Biceps Curl Machine",
@@ -716,11 +716,11 @@ object DefaultCatalog {
         // Cavi (3)
         CatalogExercise(
             id = "curl_cavi_bassi",
-            name = "Curl ai cavi bassi (barra / EZ)",
+            name = "Curl ai cavi bassi (barra)",
             muscleGroup = MuscleGroup.BRACCIA,
             subGroup = MuscleSubGroup.BICIPITI,
             equipment = EquipmentType.CAVI,
-            aliases = listOf("cable curl", "curl cavo basso", "curl ai cavi")
+            aliases = listOf("cable curl", "curl cavo basso", "curl ai cavi", "curl barra ez cavi")
         ),
         CatalogExercise(
             id = "hammer_curl_cavi",
@@ -884,7 +884,7 @@ object DefaultCatalog {
         ),
 
         // ============================================================
-        // GAMBE — QUADRICIPITI (19)
+        // GAMBE — QUADRICIPITI (17)
         // ============================================================
         // Bilanciere (6)
         CatalogExercise(
@@ -1025,26 +1025,7 @@ object DefaultCatalog {
             equipment = EquipmentType.MACCHINE,
             aliases = listOf("leg ext", "estensioni gambe")
         ),
-        // Corpo libero (3)
-        CatalogExercise(
-            id = "squat_corpo_libero",
-            name = "Squat a corpo libero",
-            muscleGroup = MuscleGroup.GAMBE,
-            subGroup = MuscleSubGroup.QUADRICIPITI,
-            equipment = EquipmentType.CORPO_LIBERO,
-            isBodyweight = true,
-            aliases = listOf("air squat", "bodyweight squat", "squat bw")
-        ),
-        CatalogExercise(
-            id = "affondi_corpo_libero",
-            name = "Affondi a corpo libero",
-            muscleGroup = MuscleGroup.GAMBE,
-            subGroup = MuscleSubGroup.QUADRICIPITI,
-            equipment = EquipmentType.CORPO_LIBERO,
-            isUnilateral = true,
-            isBodyweight = true,
-            aliases = listOf("bodyweight lunge", "affondi bw")
-        ),
+        // Corpo libero (1)
         CatalogExercise(
             id = "step_up",
             name = "Step-Up",
@@ -1167,9 +1148,9 @@ object DefaultCatalog {
         ),
 
         // ============================================================
-        // GLUTEI (14)
+        // GLUTEI (13)
         // ============================================================
-        // Bilanciere (3)
+        // Bilanciere (2)
         CatalogExercise(
             id = "hip_thrust",
             name = "Hip Thrust bilanciere",
@@ -1183,13 +1164,6 @@ object DefaultCatalog {
             muscleGroup = MuscleGroup.GLUTEI,
             equipment = EquipmentType.BILANCIERE,
             aliases = listOf("hip thrust smith machine", "smith hip thrust")
-        ),
-        CatalogExercise(
-            id = "ponte_glutei_bilanciere",
-            name = "Ponte glutei bilanciere (Glute Bridge)",
-            muscleGroup = MuscleGroup.GLUTEI,
-            equipment = EquipmentType.BILANCIERE,
-            aliases = listOf("glute bridge bilanciere", "barbell glute bridge")
         ),
         // Manubri (1)
         CatalogExercise(
@@ -1249,11 +1223,11 @@ object DefaultCatalog {
         // Corpo libero (4)
         CatalogExercise(
             id = "ponte_glutei_terra",
-            name = "Ponte glutei a terra",
+            name = "Ponte glutei (Glute Bridge)",
             muscleGroup = MuscleGroup.GLUTEI,
             equipment = EquipmentType.CORPO_LIBERO,
             isBodyweight = true,
-            aliases = listOf("glute bridge", "ponte glutei")
+            aliases = listOf("glute bridge", "ponte glutei", "ponte glutei a terra", "ponte glutei bilanciere", "barbell glute bridge")
         ),
         CatalogExercise(
             id = "ponte_glutei_singolo",
@@ -1284,7 +1258,7 @@ object DefaultCatalog {
         ),
 
         // ============================================================
-        // POLPACCI (8)
+        // POLPACCI (7)
         // ============================================================
         // Bilanciere (2)
         CatalogExercise(
@@ -1302,14 +1276,7 @@ object DefaultCatalog {
             isUnilateral = true,
             aliases = listOf("single leg calf raise multipower", "polpacci singolo multipower", "smith single calf")
         ),
-        // Manubri (3)
-        CatalogExercise(
-            id = "calf_raise_rialzo_manubri",
-            name = "Calf Raise su rialzo manubri",
-            muscleGroup = MuscleGroup.POLPACCI,
-            equipment = EquipmentType.MANUBRI,
-            aliases = listOf("calf raise manubri", "polpacci su scalino", "standing dumbbell calf raise")
-        ),
+        // Manubri (2)
         CatalogExercise(
             id = "calf_raise_rialzo",
             name = "Calf Raise singolo su rialzo manubrio",

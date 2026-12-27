@@ -38,7 +38,7 @@ class CatalogMatcherTest {
     @Test
     fun catalogHasUniqueIdsAndPreservesLegacyIds() {
         val catalog = DefaultCatalog.exercises
-        assertEquals(163, catalog.size)
+        assertEquals(159, catalog.size)
         assertEquals(catalog.size, catalog.map { it.id }.toSet().size)
 
         val legacyIds = listOf(
