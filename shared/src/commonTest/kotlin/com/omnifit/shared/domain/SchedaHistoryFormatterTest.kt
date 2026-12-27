@@ -119,4 +119,91 @@ class SchedaHistoryFormatterTest {
         assertTrue(html.contains("RPE 8"))
         assertTrue(html.contains("(+7,5 kg)"))
     }
+
+    @Test
+    fun deduplicatesWeekInSessionTitleAndFormatsBwDeltaAndZeroDelta() {
+        val multiScheda = Mesocycle(
+            id = "s_prova",
+            name = "Prova 1",
+            source = WorkoutSource.PERSONAL,
+            templateDays = listOf(
+                WorkoutDayTemplate(id = "d1", dayCode = "A", name = "Giorno 1"),
+                WorkoutDayTemplate(id = "d2", dayCode = "B", name = "Giorno 2")
+            )
+        )
+        val s1Day1 = WorkoutSessionLog(
+            id = "a1",
+            source = WorkoutSource.PERSONAL,
+            mesocycleId = "s_prova",
+            weekNumber = 1,
+            workoutDayId = "w1_A_0",
+            workoutName = "Prova 1 · S1 · Giorno 1",
+            startedAtEpochMs = 1_000L,
+            completedAtEpochMs = 2_000L,
+            durationSec = 1800,
+            exercises = listOf(
+                LoggedExercise(
+                    exerciseId = "bw1",
+                    catalogId = "trazioni",
+                    name = "Trazioni",
+                    isBodyweight = true,
+                    sets = listOf(
+                        LoggedSet(1, reps = 8, completed = true),
+                        LoggedSet(2, reps = 8, completed = true),
+                        LoggedSet(3, reps = 8, completed = true)
+                    )
+                ),
+                LoggedExercise(
+                    exerciseId = "w1",
+                    catalogId = "panca",
+                    name = "Panca",
+                    sets = listOf(LoggedSet(1, weightKg = 60.0, reps = 8, completed = true))
+                )
+            )
+        )
+        val s1Day2 = WorkoutSessionLog(
+            id = "a2",
+            source = WorkoutSource.PERSONAL,
+            mesocycleId = "s_prova",
+            weekNumber = 1,
+            workoutDayId = "w1_B_1",
+            workoutName = "Prova 1 · S1 · Giorno 2",
+            startedAtEpochMs = 3_000L,
+            completedAtEpochMs = 4_000L,
+            durationSec = 1800,
+            exercises = listOf(
+                LoggedExercise(
+                    exerciseId = "bw2",
+                    catalogId = "trazioni",
+                    name = "Trazioni",
+                    isBodyweight = true,
+                    sets = listOf(
+                        LoggedSet(1, reps = 9, completed = true),
+                        LoggedSet(2, reps = 9, completed = true),
+                        LoggedSet(3, reps = 9, completed = true)
+                    )
+                ),
+                LoggedExercise(
+                    exerciseId = "w2",
+                    catalogId = "panca",
+                    name = "Panca",
+                    sets = listOf(LoggedSet(1, weightKg = 60.0, reps = 8, completed = true))
+                )
+            )
+        )
+
+        // Session title has no duplicate week
+        assertEquals("S1 · Giorno 2", SchedaHistoryFormatter.formatSessionTitle(multiScheda, s1Day2))
+
+        val groups = SchedaHistoryFormatter.groupByExercise(multiScheda, listOf(s1Day1, s1Day2))
+        val trazioni = groups.first { it.name == "Trazioni" }
+        assertEquals(null, trazioni.deltaWeightKg)
+        assertEquals(3, trazioni.deltaReps)
+        assertEquals(listOf("G1", "G2"), trazioni.entries.map { it.dayLabel })
+
+        // Zero weight delta is hidden (null)
+        val panca = groups.first { it.name == "Panca" }
+        assertEquals(null, panca.deltaWeightKg)
+        assertEquals(null, panca.deltaReps)
+    }
 }

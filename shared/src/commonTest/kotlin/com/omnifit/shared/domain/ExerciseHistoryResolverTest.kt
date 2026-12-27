@@ -117,6 +117,44 @@ class ExerciseHistoryResolverTest {
     }
 
     @Test
+    fun filtersDiaryAndPlaceholdersBySameDaySlotAcrossWeeks() {
+        val w1Day1 = log1.copy(id = "w1_d1", mesocycleId = "m_multi", weekNumber = 1, workoutDayId = "w1_A_0", completedAtEpochMs = 1000L)
+        val w1Day2 = log2.copy(id = "w1_d2", mesocycleId = "m_multi", weekNumber = 1, workoutDayId = "w1_B_1", completedAtEpochMs = 2000L)
+        val w2Day2 = log2.copy(id = "w2_d2", mesocycleId = "m_multi", weekNumber = 2, workoutDayId = "w2_B_1", completedAtEpochMs = 3000L)
+        val allLogs = listOf(w1Day1, w1Day2, w2Day2)
+
+        // When opening Week 2 Day 2 (w2_B_1), only Day 2 logs (w1_B_1, w2_B_1) appear — never Day 1 (w1_A_0)
+        val day2Diary = ExerciseHistoryResolver.diaryForExercise(
+            catalogId = "panca_manubri",
+            name = "Panca manubri",
+            logs = allLogs,
+            mesocycleIdFilter = "m_multi",
+            workoutDayIdFilter = "w2_B_1"
+        )
+        assertEquals(listOf("w1_d2", "w2_d2"), day2Diary.map { it.logId })
+
+        // When opening Day 1 (w2_A_0), only Day 1 logs (w1_A_0) appear and placeholders use Day 1's 16 kg
+        val program = ProgramExercise(id = "p", catalogId = "panca_manubri", name = "Panca manubri", setsCount = 2)
+        val day1Hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(
+            exercise = program,
+            logs = allLogs,
+            mesocycleIdFilter = "m_multi",
+            workoutDayIdFilter = "w2_A_0"
+        )
+        assertEquals(16.0, day1Hints[0].weightKg)
+
+        // First time on Day 3 (w1_C_2) -> no cross-day bleed from Day 1 or Day 2
+        val day3Hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(
+            exercise = program,
+            logs = allLogs,
+            mesocycleIdFilter = "m_multi",
+            workoutDayIdFilter = "w1_C_2"
+        )
+        assertNull(day3Hints[0].weightKg)
+        assertNull(day3Hints[0].reps)
+    }
+
+    @Test
     fun unifiesOneRmSeriesAcrossCoachAndPersonalLogs() {
         val points = ExerciseHistoryResolver.oneRmSeriesForExercise("panca_manubri", listOf(log2, log1))
         assertEquals(2, points.size)

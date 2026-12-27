@@ -243,6 +243,7 @@ fun SchedaOverviewScreen(
         ) {
             if (activeSectionTab == 1) {
                 SchedaHistoryTabContent(
+                    scheda = scheda,
                     schedaLogs = schedaLogs,
                     summary = historySummary,
                     exerciseGroups = exerciseGroups,
@@ -600,6 +601,7 @@ private fun formatOverviewRest(restSec: Int): String {
 
 @Composable
 private fun SchedaHistoryTabContent(
+    scheda: Mesocycle,
     schedaLogs: List<WorkoutSessionLog>,
     summary: com.omnifit.shared.domain.SchedaHistorySummary,
     exerciseGroups: List<com.omnifit.shared.domain.ExerciseProgressGroup>,
@@ -700,9 +702,8 @@ private fun SchedaHistoryTabContent(
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        val weekPrefix = log.weekNumber?.let { "S$it · " } ?: ""
                         Text(
-                            text = "$weekPrefix${log.workoutName}",
+                            text = SchedaHistoryFormatter.formatSessionTitle(scheda, log),
                             color = t.text,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -801,15 +802,27 @@ private fun SchedaHistoryTabContent(
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
-                    group.deltaWeightKg?.let { delta ->
-                        val sign = if (delta >= 0) "+" else ""
-                        val deltaColor = if (delta >= 0) t.ok else t.err
+                    val deltaBadge: Pair<String, Boolean>? = when {
+                        group.deltaWeightKg != null && kotlin.math.abs(group.deltaWeightKg!!) > 1e-6 -> {
+                            val d = group.deltaWeightKg!!
+                            val sign = if (d > 0) "+" else ""
+                            "$sign${fmtIt(d, 2)} kg" to (d > 0)
+                        }
+                        group.deltaReps != null && group.deltaReps != 0 -> {
+                            val d = group.deltaReps!!
+                            val sign = if (d > 0) "+" else ""
+                            "$sign$d rep" to (d > 0)
+                        }
+                        else -> null
+                    }
+                    deltaBadge?.let { (badgeText, isPositive) ->
+                        val deltaColor = if (isPositive) t.ok else t.err
                         Surface(
                             color = deltaColor.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(999.dp)
                         ) {
                             Text(
-                                text = "$sign${fmtIt(delta, 2)} kg",
+                                text = badgeText,
                                 color = deltaColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -827,8 +840,9 @@ private fun SchedaHistoryTabContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val wkTag = entry.weekNumber?.let { " · S$it" } ?: ""
+                            val dayTag = entry.dayLabel?.let { " · $it" } ?: ""
                             Text(
-                                text = "${fmtShortDateIt(entry.completedAtEpochMs)}$wkTag",
+                                text = "${fmtShortDateIt(entry.completedAtEpochMs)}$wkTag$dayTag",
                                 color = t.muted,
                                 fontSize = 12.sp
                             )

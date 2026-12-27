@@ -447,13 +447,14 @@ fun SedutaScreen(
             val nextSuperset = exIdx < draft.exercises.lastIndex && ex.supersetWithNext
             val inSuperset = prevSuperset || nextSuperset
 
-            val diaryRows = remember(ex.catalogId, ex.name, logs, draft.ref.mesocycleId, draft.ref.singleTemplateId) {
+            val dayFilter = draft.ref.dayId ?: draft.ref.singleTemplateId
+            val diaryRows = remember(ex.catalogId, ex.name, logs, draft.ref.mesocycleId, dayFilter) {
                 ExerciseHistoryResolver.diaryForExercise(
                     catalogId = ex.catalogId,
                     name = ex.name,
                     logs = logs,
                     mesocycleIdFilter = draft.ref.mesocycleId,
-                    workoutDayIdFilter = if (draft.ref.mesocycleId == null) draft.ref.singleTemplateId else null
+                    workoutDayIdFilter = dayFilter
                 )
             }
             val isDiaryOpen = preferences.diaryAlwaysOpen || (expandedDiaries[ex.id] ?: false)
@@ -1265,7 +1266,12 @@ fun SedutaScreen(
                                     .clickable {
                                         val now = Clock.System.now().toEpochMilliseconds()
                                         val pe = programExerciseFromCatalog(cat, now)
-                                        val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
+                                        val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(
+                                            exercise = pe,
+                                            logs = logs,
+                                            mesocycleIdFilter = draft.ref.mesocycleId,
+                                            workoutDayIdFilter = draft.ref.dayId ?: draft.ref.singleTemplateId
+                                        )
                                         val newDraftEx = ActiveExerciseDraft(
                                             programExercise = pe,
                                             sets = hints.mapIndexed { idx, h ->

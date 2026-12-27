@@ -89,6 +89,7 @@ import com.omnifit.shared.model.WorkoutDayTemplate
 import com.omnifit.shared.model.WorkoutSource
 import com.omnifit.shared.storage.preferences.UserSettingsRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 
@@ -115,7 +116,30 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
 
     val profile by deps.settings.profileFlow.collectAsState(initial = UserSettingsRepository.defaultProfile())
     val preferences by deps.settings.preferencesFlow.collectAsState(initial = UserPreferences())
-    val activeDraft by deps.settings.activeSessionDraftFlow.collectAsState(initial = null)
+    var activeDraft by remember { mutableStateOf<ActiveSessionDraft?>(null) }
+    var localDraftRevision by remember { mutableStateOf(0L) }
+
+    fun updateActiveDraft(next: ActiveSessionDraft?) {
+        activeDraft = next
+        localDraftRevision += 1L
+    }
+
+    LaunchedEffect(deps.settings) {
+        val stored = deps.settings.activeSessionDraftFlow.first()
+        if (localDraftRevision == 0L) {
+            activeDraft = stored
+        }
+    }
+
+    LaunchedEffect(localDraftRevision) {
+        if (localDraftRevision == 0L) return@LaunchedEffect
+        val snapshotToSave = activeDraft
+        if (snapshotToSave != null) {
+            delay(150)
+        }
+        deps.settings.saveActiveSessionDraft(snapshotToSave)
+    }
+
     val catalog by deps.repository.catalogFlow.collectAsState(initial = emptyList())
     val logs by deps.repository.logsFlow.collectAsState(initial = emptyList())
     val measurements by deps.repository.measurementsFlow.collectAsState(initial = emptyList())
@@ -159,7 +183,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
             ?: return@LaunchedEffect
         val hydrated = ActiveDraftProgramSyncer.hydrateMissingDraftMetadataFromMesocycle(currentDraft, ownerScheda)
         if (hydrated != currentDraft) {
-            deps.settings.saveActiveSessionDraft(hydrated)
+            updateActiveDraft(hydrated)
         }
     }
 
@@ -223,6 +247,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
 
     fun startDraftFromTemplate(ref: ActiveWorkoutRef, title: String, day: WorkoutDayTemplate) {
         val now = Clock.System.now().toEpochMilliseconds()
+        val dayFilter = ref.dayId ?: ref.singleTemplateId
         val draft = ActiveSessionDraft(
             ref = ref,
             title = title,
@@ -232,7 +257,12 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
             timerRunningSinceEpochMs = null,
             lcaStatus = lcaStatus,
             exercises = day.exercises.map { pe ->
-                val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(pe, logs)
+                val hints = ExerciseHistoryResolver.previousPlaceholdersForExercise(
+                    exercise = pe,
+                    logs = logs,
+                    mesocycleIdFilter = ref.mesocycleId,
+                    workoutDayIdFilter = dayFilter
+                )
                 ActiveExerciseDraft(
                     programExercise = pe,
                     sets = hints.mapIndexed { idx, h ->
@@ -248,7 +278,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                 )
             }
         )
-        scope.launch { deps.settings.saveActiveSessionDraft(draft) }
+        updateActiveDraft(draft)
         currentTab = MainTab.SEDUTA
     }
 
@@ -293,6 +323,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         },
                         onClearWorkoutLogs = {
                             restTimerController.skip()
+                            updateActiveDraft(null)
                             scope.launch {
                                 deps.repository.clearAllWorkoutLogs()
                                 toastMessage = "Tutti gli allenamenti registrati sono stati eliminati."
@@ -300,6 +331,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         },
                         onClearAllData = {
                             restTimerController.skip()
+                            updateActiveDraft(null)
                             scope.launch {
                                 deps.repository.clearAllLocalData()
                                 overlay = OverlayRoute.None
@@ -365,18 +397,18 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         onSave = { saved ->
                             val autoActivate = route.existing == null && resolvedActivePersonalProgram == null
                             val currentDraft = activeDraft
+                            if (currentDraft?.ref?.mesocycleId == saved.id) {
+                                val synced = ActiveDraftProgramSyncer.syncDraftWithMesocycle(currentDraft, saved, logs)
+                                if (synced != currentDraft) {
+                                    updateActiveDraft(synced)
+                                }
+                            }
                             scope.launch {
                                 deps.repository.upsertMesocycle(saved)
                                 if (autoActivate) {
                                     deps.settings.setActivePersonalProgram(
                                         ActiveProgramSelection(ActiveProgramKind.MESOCYCLE, saved.id)
                                     )
-                                }
-                                if (currentDraft?.ref?.mesocycleId == saved.id) {
-                                    val synced = ActiveDraftProgramSyncer.syncDraftWithMesocycle(currentDraft, saved, logs)
-                                    if (synced != currentDraft) {
-                                        deps.settings.saveActiveSessionDraft(synced)
-                                    }
                                 }
                             }
                             overlay = if (route.returnToOverview) {
@@ -420,14 +452,14 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                 templateDays = updatedTemplateDays
                             )
                             val currentDraft = activeDraft
+                            if (currentDraft?.ref?.mesocycleId == updatedScheda.id) {
+                                val synced = ActiveDraftProgramSyncer.syncDraftWithMesocycle(currentDraft, updatedScheda, logs)
+                                if (synced != currentDraft) {
+                                    updateActiveDraft(synced)
+                                }
+                            }
                             scope.launch {
                                 deps.repository.upsertMesocycle(updatedScheda)
-                                if (currentDraft?.ref?.mesocycleId == updatedScheda.id) {
-                                    val synced = ActiveDraftProgramSyncer.syncDraftWithMesocycle(currentDraft, updatedScheda, logs)
-                                    if (synced != currentDraft) {
-                                        deps.settings.saveActiveSessionDraft(synced)
-                                    }
-                                }
                             }
                             overlay = OverlayRoute.None
                             toastMessage = if (route.scheda.hasWeeks) {
@@ -624,9 +656,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                         catalog = catalog,
                                         logs = logs,
                                         onDraftChange = { updated ->
-                                            scope.launch {
-                                                deps.settings.saveActiveSessionDraft(updated)
-                                            }
+                                            updateActiveDraft(updated)
                                         },
                                         onPersistStructureToBase = { d ->
                                             val updatedExercises = MesocycleGenerator.normalizeExercises(
@@ -635,6 +665,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                 },
                                                 isDeload = false
                                             )
+                                            updateActiveDraft(d.copy(structureModified = false))
                                             scope.launch {
                                                 when (d.ref.kind) {
                                                     ActiveWorkoutKind.SINGLE -> {
@@ -662,11 +693,11 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                     }
                                                     ActiveWorkoutKind.COACH -> Unit
                                                 }
-                                                deps.settings.saveActiveSessionDraft(d.copy(structureModified = false))
                                             }
                                         },
                                         onFinishAndSave = { log ->
                                             restTimerController.skip()
+                                            updateActiveDraft(null)
                                             scope.launch {
                                                 deps.repository.upsertLog(log)
                                                 deps.settings.saveActiveSessionDraft(null)
@@ -694,7 +725,7 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                                                         )
                                                     }
                                                 )
-                                                scope.launch { deps.settings.saveActiveSessionDraft(reset) }
+                                                updateActiveDraft(reset)
                                             }
                                         },
                                         onStartFromActiveSingle = { tpl ->
@@ -865,11 +896,11 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                     title = scheda.name,
                     onDismiss = { deleteSchedaRequest = null },
                     onDeleteKeepLogs = {
+                        if (activeDraft?.ref?.mesocycleId == scheda.id) {
+                            updateActiveDraft(null)
+                        }
                         scope.launch {
                             deps.repository.deleteMesocycle(scheda.id)
-                            if (activeDraft?.ref?.mesocycleId == scheda.id) {
-                                deps.settings.saveActiveSessionDraft(null)
-                            }
                             if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
                                 preferences.activePersonalProgram?.id == scheda.id
                             ) {
@@ -880,12 +911,12 @@ fun App(onThemeChanged: (ThemeMode) -> Unit = {}) {
                         toastMessage = "Eliminata (storico e 1RM al sicuro)."
                     },
                     onDeleteWithLogs = {
+                        if (activeDraft?.ref?.mesocycleId == scheda.id) {
+                            updateActiveDraft(null)
+                        }
                         scope.launch {
                             deps.repository.deleteMesocycle(scheda.id)
                             logs.filter { it.mesocycleId == scheda.id }.forEach { deps.repository.deleteLog(it.id) }
-                            if (activeDraft?.ref?.mesocycleId == scheda.id) {
-                                deps.settings.saveActiveSessionDraft(null)
-                            }
                             if (preferences.activePersonalProgram?.kind == ActiveProgramKind.MESOCYCLE &&
                                 preferences.activePersonalProgram?.id == scheda.id
                             ) {
