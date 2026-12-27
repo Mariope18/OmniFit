@@ -57,12 +57,17 @@ import com.omnifit.app.theme.LocalOmniFitTokens
 import com.omnifit.app.theme.OmniFitCard
 import com.omnifit.app.theme.OmniFitPillButton
 import com.omnifit.app.theme.OmniFitSectionLabel
+import com.omnifit.app.ui.components.CatalogFilterBar
 import com.omnifit.app.ui.components.fmtIt
+import com.omnifit.shared.domain.CatalogMatcher
 import com.omnifit.shared.domain.EffortScaleConverter
 import com.omnifit.shared.domain.ExerciseHistoryResolver
 import com.omnifit.shared.domain.OneRmProgressPoint
 import com.omnifit.shared.model.CatalogExercise
 import com.omnifit.shared.model.EffortScale
+import com.omnifit.shared.model.EquipmentType
+import com.omnifit.shared.model.MuscleGroup
+import com.omnifit.shared.model.MuscleSubGroup
 import com.omnifit.shared.model.UserPreferences
 import com.omnifit.shared.model.WorkoutSessionLog
 
@@ -155,9 +160,18 @@ fun ProgressiScreen(
 
     if (showPicker) {
         var search by remember { mutableStateOf("") }
+        var selectedMuscle by remember { mutableStateOf<MuscleGroup?>(null) }
+        var selectedSubGroup by remember { mutableStateOf<MuscleSubGroup?>(null) }
+        var selectedEquipment by remember { mutableStateOf<EquipmentType?>(null) }
         var draftSelection by remember { mutableStateOf(preferences.tracked1RmExerciseIds.toSet()) }
-        val filtered = weightedCatalog.filter {
-            search.isBlank() || it.name.lowercase().contains(search.trim().lowercase())
+        val filtered = remember(weightedCatalog, search, selectedMuscle, selectedSubGroup, selectedEquipment) {
+            CatalogMatcher.filterCatalog(
+                catalog = weightedCatalog,
+                query = search,
+                muscleGroup = selectedMuscle,
+                subGroup = selectedSubGroup,
+                equipment = selectedEquipment
+            )
         }
 
         AlertDialog(
@@ -166,23 +180,20 @@ fun ProgressiScreen(
             title = { Text("Scegli esercizi da monitorare", color = t.text, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = { search = it },
-                        placeholder = { Text("Cerca esercizio...", fontSize = 12.sp) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(t.inputRadius),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = t.accent,
-                            unfocusedBorderColor = t.border,
-                            focusedTextColor = t.text,
-                            unfocusedTextColor = t.text
-                        ),
-                        modifier = Modifier.fillMaxWidth()
+                    CatalogFilterBar(
+                        searchQuery = search,
+                        onSearchQueryChange = { search = it },
+                        selectedMuscle = selectedMuscle,
+                        onSelectMuscle = { selectedMuscle = it },
+                        selectedSubGroup = selectedSubGroup,
+                        onSelectSubGroup = { selectedSubGroup = it },
+                        selectedEquipment = selectedEquipment,
+                        onSelectEquipment = { selectedEquipment = it },
+                        resultCount = filtered.size
                     )
                     Column(
                         modifier = Modifier
-                            .heightIn(max = 280.dp)
+                            .heightIn(max = 260.dp)
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -204,7 +215,7 @@ fun ProgressiScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(cat.name, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                        Text("${cat.muscleGroup.label} · ${cat.equipment.label}", color = t.muted, fontSize = 10.sp)
+                                        Text("${cat.groupSummaryLabel()} · ${cat.equipment.label}", color = t.muted, fontSize = 10.sp)
                                     }
                                     Checkbox(
                                         checked = checked,

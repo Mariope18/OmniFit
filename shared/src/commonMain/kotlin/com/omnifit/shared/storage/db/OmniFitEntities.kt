@@ -7,6 +7,7 @@ import com.omnifit.shared.model.CatalogExercise
 import com.omnifit.shared.model.EquipmentType
 import com.omnifit.shared.model.Mesocycle
 import com.omnifit.shared.model.MuscleGroup
+import com.omnifit.shared.model.MuscleSubGroup
 import com.omnifit.shared.model.WorkoutDayTemplate
 import com.omnifit.shared.model.WorkoutSessionLog
 import com.omnifit.shared.storage.OmniFitJson
@@ -18,6 +19,7 @@ data class CatalogExerciseEntity(
     @PrimaryKey val id: String,
     val name: String,
     val muscleGroup: String,
+    val subGroup: String? = null,
     val equipment: String,
     val isUnilateral: Boolean,
     val isTimed: Boolean,
@@ -77,6 +79,7 @@ fun CatalogExercise.toEntity(): CatalogExerciseEntity = CatalogExerciseEntity(
     id = id,
     name = name,
     muscleGroup = muscleGroup.name,
+    subGroup = subGroup?.name,
     equipment = equipment.name,
     isUnilateral = isUnilateral,
     isTimed = isTimed,
@@ -88,7 +91,8 @@ fun CatalogExercise.toEntity(): CatalogExerciseEntity = CatalogExerciseEntity(
 fun CatalogExerciseEntity.toDomain(): CatalogExercise = CatalogExercise(
     id = id,
     name = name,
-    muscleGroup = runCatching { MuscleGroup.valueOf(muscleGroup) }.getOrDefault(MuscleGroup.ALTRO),
+    muscleGroup = MuscleGroup.fromStored(muscleGroup),
+    subGroup = MuscleSubGroup.fromStored(subGroup),
     equipment = runCatching { EquipmentType.valueOf(equipment) }.getOrDefault(EquipmentType.ALTRO),
     isUnilateral = isUnilateral,
     isTimed = isTimed,

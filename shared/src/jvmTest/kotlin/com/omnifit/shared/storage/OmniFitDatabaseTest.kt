@@ -39,7 +39,7 @@ class OmniFitDatabaseTest {
             val custom = CatalogExercise(
                 id = "custom_landmine_press",
                 name = "Landmine Press",
-                muscleGroup = MuscleGroup.SPINTA,
+                muscleGroup = MuscleGroup.SPALLE,
                 equipment = EquipmentType.BILANCIERE,
                 isUnilateral = true,
                 isCustom = true,

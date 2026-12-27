@@ -24,6 +24,9 @@ interface CatalogDao {
 
     @Query("DELETE FROM catalog_exercises WHERE id = :id AND isCustom = 1")
     suspend fun deleteCustomById(id: String)
+
+    @Query("DELETE FROM catalog_exercises WHERE isCustom = 0")
+    suspend fun deleteAllDefault()
 }
 
 @Dao
